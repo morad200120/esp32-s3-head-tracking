@@ -1,0 +1,76 @@
+vars: {
+  d2-config: {
+    layout-engine: tala
+  }
+}
+direction: right
+
+psu: "Alimentatore da banco · 6,0 V · limite 3 A" {
+  direction: right
+  style: { fill: "#fff1f0"; stroke: "#dc2626"; stroke-width: 2; font-color: "#7f1d1d"; bold: true }
+  v6: "+ 6 V" {
+    style: { fill: "#ffffff"; stroke: "#e57373"; font-color: "#7f1d1d" }
+  }
+  gndp: "GND" {
+    style: { fill: "#ffffff"; stroke: "#e57373"; font-color: "#374151" }
+  }
+}
+
+esp: "ESP32-S3 DevKit" {
+  shape: sql_table
+  style: { fill: "#1d5a9e"; stroke: "#c3d9f0"; stroke-width: 2; font-color: "#ffffff" }
+  USB: "da PC · flash + log"
+  GPIO8: "SDA"
+  GPIO9: "SCL"
+  3V3: "out 3,3 V (dal 5 V USB)"
+  GND: "massa"
+}
+
+pca: "PCA9685 · I2C 0x40 · 50 Hz" {
+  shape: sql_table
+  style: { fill: "#16a34a"; stroke: "#c6e7cd"; stroke-width: 2; font-color: "#ffffff" }
+  VCC: "logica 3,3 V"
+  SDA: "linea dati"
+  SCL: "linea clock"
+  morsettiero: "V+ / GND"
+  connettori: "servo CH0…CH15 · ognuno: V+ · GND · segnale"
+}
+
+cap: "C 470–1000 µF\nai capi del morsettiero" {
+  style: { fill: "#fffbe6"; stroke: "#d9b64a"; stroke-dash: 3; font-color: "#6b5410" }
+}
+
+pan: "MG996R · PAN\nCH0 — da confermare in T3" {
+  style: { fill: "#f3f4f6"; stroke: "#6b7280"; stroke-dash: 4; font-color: "#374151" }
+}
+tilt: "MG996R · TILT\nCH1 — da confermare in T3" {
+  style: { fill: "#f3f4f6"; stroke: "#6b7280"; stroke-dash: 4; font-color: "#374151" }
+}
+
+esp.GPIO8 -> pca.SDA: "pull-up 10 kΩ\nsu board" {
+  style: { stroke: "#e6a817"; stroke-width: 2; font-color: "#e6a817" }
+}
+esp.GPIO9 -> pca.SCL: "pull-up 10 kΩ\nsu board" {
+  style: { stroke: "#16a34a"; stroke-width: 2; font-color: "#16a34a" }
+}
+esp.3V3 -> pca.VCC: "solo logica" {
+  style: { stroke: "#1d5a9e"; stroke-width: 2; font-color: "#1d5a9e" }
+}
+psu.v6 -> pca.morsettiero: "+6 V" {
+  style: { stroke: "#dc2626"; stroke-width: 4; font-color: "#dc2626" }
+}
+psu.gndp -> pca.morsettiero: "GND" {
+  style: { stroke: "#1f2937"; stroke-width: 4; font-color: "#1f2937" }
+}
+esp.GND -> pca.morsettiero: "GND comune" {
+  style: { stroke: "#1f2937"; stroke-width: 3; font-color: "#1f2937" }
+}
+cap -> pca.morsettiero {
+  style: { stroke: "#d9b64a"; stroke-dash: 3 }
+}
+pca.connettori -> pan: "PWM 1000–2000 µs" {
+  style: { stroke: "#ea7a1e"; stroke-width: 3; font-color: "#ea7a1e" }
+}
+pca.connettori -> tilt: "PWM 1000–2000 µs" {
+  style: { stroke: "#ea7a1e"; stroke-width: 3; font-color: "#ea7a1e" }
+}

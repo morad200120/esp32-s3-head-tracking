@@ -1,0 +1,70 @@
+vars: {
+  d2-config: {
+    layout-engine: tala
+  }
+}
+direction: right
+
+pc: "PC · percezione · Python 3.12" {
+  direction: right
+  style: { fill: "#f2f7fd"; stroke: "#1d5a9e"; stroke-width: 2; font-color: "#1d5a9e"; bold: true }
+  cam: "Camera USB\nIMX662 · ~30 fps" {
+    style: { fill: "#eef6ff"; stroke: "#1d5a9e"; font-color: "#263a52" }
+  }
+  cv: "OpenCV\nacquisizione" {
+    style: { fill: "#eef6ff"; stroke: "#1d5a9e"; font-color: "#263a52" }
+  }
+  mp: "MediaPipe\nBlazeFace" {
+    style: { fill: "#eef6ff"; stroke: "#1d5a9e"; font-color: "#263a52" }
+  }
+  err: "errore normalizzato\ndx, dy in [-1, +1]\n«quanto sei fuori centro»" {
+    style: { fill: "#dbeafe"; stroke: "#1d5a9e"; font-color: "#263a52" }
+  }
+  cam -> cv: "frame BGR" { style: { stroke: "#1d5a9e" } }
+  cv -> mp: "frame" { style: { stroke: "#1d5a9e" } }
+  mp -> err: "bounding box" { style: { stroke: "#1d5a9e" } }
+}
+
+esp: "ESP32-S3 · C++ · 240 MHz" {
+  direction: right
+  style: { fill: "#fdf8ec"; stroke: "#e6a817"; stroke-width: 2; font-color: "#92600a"; bold: true }
+  parse: "parse riga + timeout\nPC tace → hold" {
+    style: { fill: "#fff8e6"; stroke: "#e6a817"; font-color: "#92600a" }
+  }
+  ctrl: "loop di controllo · 50 Hz\nP + zona morta + slew limit" {
+    style: { fill: "#fff8e6"; stroke: "#e6a817"; font-color: "#92600a" }
+  }
+  us: "µs dell'impulso\n→ i 4 registri del canale" {
+    style: { fill: "#fff8e6"; stroke: "#e6a817"; font-color: "#92600a" }
+  }
+  parse -> ctrl { style: { stroke: "#e6a817"; stroke-width: 2 } }
+  ctrl -> us { style: { stroke: "#e6a817"; stroke-width: 2 } }
+}
+
+pca: "PCA9685\n16 canali PWM · 50 Hz" {
+  style: { fill: "#e9f7ee"; stroke: "#16a34a"; stroke-width: 2; font-color: "#14416f" }
+}
+
+pan: "MG996R · PAN\nbase ruotante" {
+  style: { fill: "#f3f4f6"; stroke: "#6b7280"; stroke-width: 2; font-color: "#374151" }
+}
+tilt: "MG996R · TILT\nstaffa" {
+  style: { fill: "#f3f4f6"; stroke: "#6b7280"; stroke-width: 2; font-color: "#374151" }
+}
+
+pc.err -> esp.parse: "USB CDC · righe ASCII\n«dx=-0.32 dy=0.08» · ~30 msg/s" {
+  style: { stroke: "#dc2626"; stroke-width: 4; font-color: "#dc2626" }
+}
+esp.parse -> pc.err: "eco / telemetria (T5)" {
+  style: { stroke: "#9ca3af"; stroke-dash: 3; font-color: "#9ca3af" }
+}
+
+esp.us -> pca: "I2C · 0x40 · 100 kHz" {
+  style: { stroke: "#16a34a"; stroke-width: 3; font-color: "#16a34a" }
+}
+pca -> pan: "CH0 · 1000–2000 µs" {
+  style: { stroke: "#ea7a1e"; stroke-width: 3; font-color: "#ea7a1e" }
+}
+pca -> tilt: "CH1 · 1000–2000 µs" {
+  style: { stroke: "#ea7a1e"; stroke-width: 3; font-color: "#ea7a1e" }
+}

@@ -1,0 +1,92 @@
+vars: {
+  d2-config: {
+    layout-engine: tala
+  }
+}
+direction: down
+
+app: "app_main — main.cpp · composition root" {
+  direction: right
+  style: { fill: "#eef6ff"; stroke: "#1d5a9e"; stroke-width: 2; font-color: "#1d5a9e"; bold: true }
+  bus: "i2c_new_master_bus(GPIO8, GPIO9, porta 0)\nIL BUS NASCE QUI — una volta sola\nproprietario: app_main" {
+    style: { fill: "#bae6fd"; stroke: "#0284c7"; font-color: "#0c4a6e"; bold: true }
+  }
+  scan: "scan: probe 1…0x7E\nusa SOLO il bus handle" {
+    style: { fill: "#eef6ff"; stroke: "#1d5a9e"; font-color: "#263a52" }
+  }
+  newp: "PCAController pca" {
+    style: { fill: "#eef6ff"; stroke: "#1d5a9e"; font-color: "#263a52" }
+  }
+  news: "Servo pan, tilt\nT3 — da fare" {
+    style: { fill: "#eef6ff"; stroke: "#1d5a9e"; font-color: "#263a52" }
+  }
+}
+
+classe: "PCAController — la classe che stai scrivendo" {
+  style: { fill: "#fff8e6"; stroke: "#e6a817"; stroke-width: 2; font-color: "#92600a"; bold: true }
+  init: "init(bus)\npubblico, orchestratore" {
+    style: { fill: "#fff8e6"; stroke: "#e6a817"; font-color: "#92600a" }
+  }
+  attach: "i2c_attach(bus) · privato\nadd_device(0x40, 100 kHz) → dev" {
+    style: { fill: "#fff8e6"; stroke: "#e6a817"; font-color: "#92600a" }
+  }
+  reset: "pca_reset() · privato\nsleep → PRE_SCALE 121 → wake + AI" {
+    style: { fill: "#fff8e6"; stroke: "#e6a817"; font-color: "#92600a" }
+  }
+  pulse: "setPulseUs(canale, µs) — prossimo passo\nµs ÷ 4,88 → 4 registri da 0x06+4·canale" {
+    style: { fill: "#fff8e6"; stroke: "#e6a817"; font-color: "#92600a" }
+  }
+  dev: "dev : i2c_master_dev_handle_t\nunico stato I2C della classe, privato" {
+    style: { fill: "#fde68a"; stroke: "#ca8a04"; font-color: "#92600a"; bold: true }
+  }
+  init -> attach { style: { stroke: "#1f2937" } }
+  init -> reset { style: { stroke: "#1f2937" } }
+  attach -> dev { style: { stroke: "#1f2937" } }
+  pulse -> dev { style: { stroke: "#1f2937" } }
+}
+
+servo: "Servo — semantica del movimento · T3 da fare" {
+  style: { fill: "#f0f9f1"; stroke: "#16a34a"; stroke-width: 2; font-color: "#14416f"; bold: true }
+  cfg: "ServoConfig\ncanale · min/centro/max µs (misurati in T3)" {
+    style: { fill: "#f0f9f1"; stroke: "#16a34a"; font-color: "#14416f" }
+  }
+  seta: "setAngle(gradi) → µs\nil «move(90)» che volevi" {
+    style: { fill: "#f0f9f1"; stroke: "#16a34a"; font-color: "#14416f" }
+  }
+  cfg -> seta { style: { stroke: "#16a34a" } }
+}
+
+idf: "ESP-IDF · esp_driver_i2c\ntransmit · probe · handle — roba di sistema, non nostra" {
+  style: { fill: "#f3f4f6"; stroke: "#6b7280"; stroke-width: 2; font-color: "#374151" }
+}
+hw: "PCA9685 reale @ 0x40\n50 Hz" {
+  style: { fill: "#f3f4f6"; stroke: "#6b7280"; stroke-width: 2; font-color: "#374151" }
+}
+servos: "MG996R\npan (CH0) · tilt (CH1)" {
+  style: { fill: "#f3f4f6"; stroke: "#6b7280"; stroke-width: 2; font-color: "#374151" }
+}
+warn: "MAI — SE la classe crea il bus:\nseconda new_master_bus su porta 0 già occupata\n→ errore a runtime → reboot loop" {
+  style: { fill: "#fee2e2"; stroke: "#dc2626"; stroke-width: 2; font-color: "#7f1d1d" }
+}
+
+app.bus -> classe.init: "bus handle\nin prestito, non posseduto" {
+  style: { stroke: "#0284c7"; stroke-width: 3; font-color: "#0284c7" }
+}
+servo.seta -> classe.pulse: "µs" {
+  style: { stroke: "#16a34a"; stroke-width: 2; font-color: "#16a34a" }
+}
+classe.dev -> idf: "i2c_master_transmit" {
+  style: { stroke: "#1f2937"; stroke-width: 2 }
+}
+idf -> hw: "filo SDA/SCL" {
+  style: { stroke: "#1f2937"; stroke-width: 2 }
+}
+hw -> servos: "impulsi 1000–2000 µs" {
+  style: { stroke: "#1f2937"; stroke-width: 2; font-color: "#374151" }
+}
+app.scan -> idf: "probe(bus, addr)" {
+  style: { stroke: "#9ca3af"; stroke-dash: 3; font-color: "#9ca3af" }
+}
+warn -> app.bus: "l'errore da evitare" {
+  style: { stroke: "#dc2626"; stroke-dash: 3; font-color: "#dc2626" }
+}
