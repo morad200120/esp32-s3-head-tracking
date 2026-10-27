@@ -8,6 +8,11 @@
 #include "soc/clk_tree_defs.h"
 #include "pca9685-controller.hpp"
 
+// Timeout di ogni transazione I2C: trasforma un bus bloccato (cavo staccato,
+// massa mancante) in ESP_ERR_TIMEOUT leggibile, invece di un firmware congelato.
+// static a file scope = la costante e' privata di questo file.
+static constexpr int kTimeoutMs = 100;
+
 esp_err_t PCAController::init(gpio_num_t sda, gpio_num_t scl)
 {
     // Config si passa e si getta: il driver ne fa una copia interna.
@@ -41,4 +46,31 @@ esp_err_t PCAController::init(gpio_num_t sda, gpio_num_t scl)
     };
 
     return i2c_master_bus_add_device(bus, &dev_config, &dev);
+}
+
+esp_err_t PCAController::begin()
+{
+    // Ogni transazione e' due byte: [registro, valore].
+    // L'indirizzo 0x40 NON sta nel buffer: e' gia' dentro l'handle dev.
+    uint8_t sleepBuff[2] = {0x00, 0x10};    // MODE1 <- SLEEP
+    uint8_t prescaleBuff[2] = {0xFE, 121};  // PRE_SCALE <- 121 (50 Hz)
+    uint8_t restartBuff[2] = {0x00, 0x20};  // MODE1 <- RESTART
+
+    // Il prescaler si puo' toccare solo a chip addormentato: l'ordine e' obbligatorio.
+    esp_err_t err = i2c_master_transmit(dev, sleepBuff, sizeof(sleepBuff), kTimeoutMs);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    err = i2c_master_transmit(dev, prescaleBuff, sizeof(prescaleBuff), kTimeoutMs);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    err = i2c_master_transmit(dev, restartBuff, sizeof(restartBuff), kTimeoutMs);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    return ESP_OK;
 }
