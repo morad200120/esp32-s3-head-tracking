@@ -36,6 +36,7 @@ lentamente. Nessun graffio meccanico, nessun reset dell'ESP32, nessun scatto vio
 | PC: Windows, Python 3.14 (per il progetto si usa **3.12** via pyenv), GPU AMD | ok |
 | Config prestazioni (240 MHz, -O2, QIO@80 MHz, flash 16 MB, cache doppie, tick 1000 Hz) | ✅ via `sdkconfig.defaults` |
 | Cassetta dell'assistente: rtk · mermaid · context7 · codegraph · context-mode · memory-MCP | ✅ (2026-10-24) |
+| Repo GitHub **morad200120/esp32-s3-head-tracking** (privata) | ✅ creata e sincronizzata |
 
 Vincoli di sicurezza permanenti: servi solo da alimentatore esterno (mai USB), GND comune,
 impulsi conservatori 1000–2000 µs finché non calibrati, movimento sempre lento su meccanica
