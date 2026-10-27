@@ -1,6 +1,6 @@
 # Progetto: Head Tracking Motorizzato — Il quadro di riferimento
 
-*Aggiornato al 2026-10-24 · T1 superata, config prestazioni applicata, Tappa 2 in corso*
+*Aggiornato al 2026-10-27 · T1 superata, Tappa 2 in corso — driver init+begin fatti, restano set_pulse_us e respiro*
 
 ---
 
@@ -69,7 +69,7 @@ Decisioni già prese (e alternative scartate):
 |---|---|---|---|
 | T0 | Toolchain: build, flash, monitor seriale | `idf.py -p COM3 flash monitor` mostra i log | ✅ fatto |
 | T1 | **I2C: scan del bus** | il log elenca `0x40` (+ probabilmente `0x70`) | ✅ superata |
-| T2 | Primo movimento servo | il servo CH0 "respira" 1400–1600 µs piano piano | 🔧 in corso — Passo A assegnato |
+| T2 | Primo movimento servo | il servo CH0 "respira" 1400–1600 µs piano piano | 🔧 in corso — begin fatta; restano set_pulse_us, respiro, prova su scheda |
 | T3 | Classe `Servo` + calibrazione | min/center/max di pan e tilt salvati; soft limit e slew limiter funzionanti | ⬜ |
 | T4 | Occhi: face detection su PC | finestra col rettangolo sulla faccia, FPS a schermo | ⬜ (attesa camera) |
 | T5 | Ponte seriale PC→ESP32 | l'ESP32 riceve `dx,dy` e fa eco; il PC stampa l'eco | ⬜ |
@@ -106,18 +106,22 @@ Il resto del patto, invariato:
 
 ## 7. Stato del codice (2026-10-24)
 
-- `main/main.cpp` — **scan I2C funzionante e flashato**: bus + device 0x40 + probe 1–0x7E.
-  Risultato verificato: `0x40` + `0x70` (all-call).
-- `components/pca9685-controller/` — **parcheggiato**: `pca9685-controller.cpp` è un
-  segnaposto compilante; la bozza di classe è salvata in `bozza-classe-T3.cpp.txt` e sarà
-  la base della classe `Servo` in T3. CMakeLists a posto (dipendenze dichiarate da entrambi i lati).
+- `main/main.cpp` — cablaggio minimo: crea `PCAController`, chiama `init(GPIO_NUM_8, GPIO_NUM_9)`
+  e `begin()`, logga entrambi gli esiti con `esp_err_to_name`; in testa il piano di T2 vivo.
+  Nota storica: il codice dello scan I2C di T1 non fu mai committato e si è perso — lezione
+  «commit piccoli e frequenti», ormai in pratica (vedi diario).
+- `components/pca9685-controller/` — **driver attivo**: classe `PCAController` con `init()`
+  (bus I2C + device 0x40 a 100 kHz) e `begin()` (SLEEP → prescaler 121 → RESTART, PWM a
+  50 Hz). Commenti completi, `constexpr kTimeoutMs` a file scope. La classe `Servo` di T3
+  nascerà sopra questa, come facciata. CMakeLists a posto (dipendenze dichiarate da entrambi i lati).
 - `sdkconfig.defaults` — le impostazioni prestazionali vivono QUI (modifiche a mano al
-  `sdkconfig` vengono respinte da kconfig); backup del vecchio in `sdkconfig.pre-maxperf.bak`.
-- `docs/` — `progetto.md` (questo documento), `collegamenti_mg996r_pca9685` (schema
-  elettrico originale) e `diagrammi/` con le tre schematiche in **D2**
+  `sdkconfig` vengono respinte da kconfig); backup del vecchio in `sdkconfig.pre-maxperf.bak`
+  (presente su disco, ignorato da git).
+- `docs/` — `progetto.md` (questo documento), `diario.md` e `diagrammi/` con le tre schematiche in **D2**
   (sorgenti `.d2` + `.svg` renderizzate con il layout TALA): **`architettura`** (flusso PC→ESP32→servi con portate),
   **`collegamenti`** (cablaggio completo: I2C, alimentazione, condensatore, GND comune,
-  servi alimentati dai connettori della board) e **`firmware-stack`** (i livelli interni
+  servi alimentati dai connettori della board — assorbe lo storico schema
+  `collegamenti_mg996r_pca9685`, più in repo) e **`firmware-stack`** (i livelli interni
   del firmware: chi possiede cosa, handle in prestito vs privati).
 - Ricrea/aggiorna le schematiche editando i `.d2` in `diagrammi/` e renderizzandoli con
   `& "C:\Program Files\d2\d2.exe" --layout=tala <file>.d2 <file>.svg` (D2 v0.9.0 installato
@@ -128,8 +132,8 @@ Il resto del patto, invariato:
   nodi dentro contenitori richiedono il percorso completo (`pc.err`, non `err`); nelle
   `sql_table` la fascia titolo usa `fill`+`font-color`, le righe usano lo `stroke` come sfondo
   (metterlo tenue per il testo scuro); i glifi ∈/⬜/❌ mancano nel font integrato.
-- **Tappa 2, consegna attiva**: aggiungere a `main.cpp` `pca_begin(dev)` (le tre scritture
-  `0x00←0x10`, `0xFE←121`, `0x00←0x20`), `pca_set_pulse_us(dev, canale, µs)` (count = µs÷4,88,
-  4 registri da `0x06+4·canale`) e il loop del respiro 1400–1600 µs. Procedura di
-  accensione: firmware che comanda il centro → alimentatore 6,0 V / 3 A, uscita spenta →
-  accendere → respiro.
+- **Tappa 2, consegna in corso**: fatto `begin()` nel componente (le tre scritture
+  `0x00←0x10`, `0xFE←121`, `0x00←0x20`). Restano: `set_pulse_us(canale, µs)` — impulso =
+  5 byte `[0x06+4·canale, ON_L, ON_H, OFF_L, OFF_H]`, count = µs÷4,88 — e il loop del
+  respiro 1400–1600 µs su CH0. Procedura di accensione: firmware che comanda il centro →
+  alimentatore 6,0 V / 3 A, uscita spenta → accendere → respiro.
