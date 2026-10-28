@@ -6,6 +6,8 @@
 #include "esp_err.h"
 #include "hal/i2c_types.h"
 #include "soc/clk_tree_defs.h"
+#include <cstdint>
+#include <sys/types.h>
 #include "pca9685-controller.hpp"
 
 // Timeout di ogni transazione I2C: trasforma un bus bloccato (cavo staccato,
@@ -68,6 +70,29 @@ esp_err_t PCAController::begin()
     }
 
     err = i2c_master_transmit(dev, restartBuff, sizeof(restartBuff), kTimeoutMs);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    return ESP_OK;
+}
+
+
+esp_err_t PCAController::set_pulse_us(uint8_t canale, uint16_t us)
+{
+    // Piano: calcola il count (moltiplica PRIMA di dividere) -> riempi i 5 byte
+    //        [reg, ON=0,0, OFF_L, OFF_H] -> trasmetti -> restituisci l'esito.
+    uint8_t reg_addr = 0x06 + 4 * canale;   // CH0 -> 0x06, CH1 -> 0x0A, CH2 -> 0x0E...
+
+    uint32_t count = us * 4096 / 20000;     // 20 ms = 4096 step -> count = us / 4,88
+    uint8_t on_l = 0;                       // acceso da subito, spento al count
+    uint8_t on_h = 0;
+    uint8_t off_l = count % 256;            // byte basso del count
+    uint8_t off_h = count / 256;            // byte alto del count
+
+    uint8_t setPulseBuff[5] = {reg_addr, on_l, on_h, off_l, off_h};
+
+    esp_err_t err = i2c_master_transmit(dev, setPulseBuff, sizeof(setPulseBuff), kTimeoutMs);
     if (err != ESP_OK) {
         return err;
     }

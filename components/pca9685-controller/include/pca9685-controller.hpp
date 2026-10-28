@@ -4,7 +4,8 @@
 // Contratto per chi usa la classe (main ora, la classe Servo in T3):
 //   1. init(sda, scl) — crea il trasporto I2C: bus del ESP32 + device 0x40 a 100 kHz
 //   2. begin()        — configura il chip: SLEEP -> prescaler 121 (50 Hz) -> RESTART
-//   3. set_pulse_us() — gesto 2: durata dell'impulso su un canale (arrivera')
+//   3. set_pulse_us(canale, us) — imposta la durata dell'impulso di un canale
+//      (servi: 1000-2000 us, 1500 = centro); da qui il chip lo ripete da solo ogni 20 ms
 //
 // Le funzioni restituiscono esp_err_t: ESP_OK se tutto bene, altrimenti
 // l'errore del driver I2C (es. ESP_ERR_TIMEOUT se il bus non risponde).
@@ -24,6 +25,11 @@ public:
     //   0xFE <- 121   PRE_SCALE: 25 MHz / (4096 * 50 Hz) - 1 = 121 -> PWM a 50 Hz
     //   0x00 <- 0x20  MODE1: RESTART (sveglia il chip e fa partire il PWM)
     esp_err_t begin();
+
+    // Imposta la durata dell'impulso di un canale (canale 0-15, us 1000-2000 finche'
+    // non calibri). Una transazione da 5 byte: [0x06+4*canale, ON=0, 0, OFF_L, OFF_H]
+    // con count = us*4096/20000 (moltiplica PRIMA di dividere: 4096/20000 intero = 0!).
+    esp_err_t set_pulse_us(uint8_t canale, uint16_t us);
 
 private:
     // La connessione si tiene (stato): config = modulo d'ordine, handle = connessione.
