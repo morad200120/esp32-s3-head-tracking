@@ -1,6 +1,6 @@
 # Progetto: Head Tracking Motorizzato — Il quadro di riferimento
 
-*Aggiornato al 2026-10-27 · T1 superata, Tappa 2 in corso — driver init+begin fatti, restano set_pulse_us e respiro*
+*Aggiornato al 2026-10-28 · T1 superata, Tappa 2 in corso — driver completo (init/begin/set_pulse_us); resta il respiro*
 
 ---
 
@@ -70,7 +70,7 @@ Decisioni già prese (e alternative scartate):
 |---|---|---|---|
 | T0 | Toolchain: build, flash, monitor seriale | `idf.py -p COM3 flash monitor` mostra i log | ✅ fatto |
 | T1 | **I2C: scan del bus** | il log elenca `0x40` (+ probabilmente `0x70`) | ✅ superata |
-| T2 | Primo movimento servo | il servo CH0 "respira" 1400–1600 µs piano piano | 🔧 in corso — begin fatta; restano set_pulse_us, respiro, prova su scheda |
+| T2 | Primo movimento servo | il servo CH0 "respira" 1400–1600 µs piano piano | 🔧 in corso — init/begin/set_pulse_us fatte; restano respiro e prova su scheda |
 | T3 | Classe `Servo` + calibrazione | min/center/max di pan e tilt salvati; soft limit e slew limiter funzionanti | ⬜ |
 | T4 | Occhi: face detection su PC | finestra col rettangolo sulla faccia, FPS a schermo | ⬜ (attesa camera) |
 | T5 | Ponte seriale PC→ESP32 | l'ESP32 riceve `dx,dy` e fa eco; il PC stampa l'eco | ⬜ |
@@ -133,8 +133,7 @@ Il resto del patto, invariato:
   nodi dentro contenitori richiedono il percorso completo (`pc.err`, non `err`); nelle
   `sql_table` la fascia titolo usa `fill`+`font-color`, le righe usano lo `stroke` come sfondo
   (metterlo tenue per il testo scuro); i glifi ∈/⬜/❌ mancano nel font integrato.
-- **Tappa 2, consegna in corso**: fatto `begin()` nel componente (le tre scritture
-  `0x00←0x10`, `0xFE←121`, `0x00←0x20`). Restano: `set_pulse_us(canale, µs)` — impulso =
-  5 byte `[0x06+4·canale, ON_L, ON_H, OFF_L, OFF_H]`, count = µs÷4,88 — e il loop del
-  respiro 1400–1600 µs su CH0. Procedura di accensione: firmware che comanda il centro →
-  alimentatore 6,0 V / 3 A, uscita spenta → accendere → respiro.
+- **Tappa 2, consegna in corso**: fatte `init()`, `begin()` e `set_pulse_us()` nel
+  componente (commit `95b7a9a`; count = µs×4096÷20000, transazione da 5 byte). Resta il
+  loop del respiro 1400–1600 µs su CH0. Procedura di accensione: firmware che comanda il
+  centro → alimentatore 6,0 V / 3 A, uscita spenta → accendere → respiro.

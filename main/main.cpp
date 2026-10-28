@@ -4,8 +4,10 @@
 // Piano di T2 — stato:
 // 1. init + begin — FATTO: vivono nel componente pca9685-controller
 //    (bus I2C su GPIO8/9, device 0x40 a 100 kHz, chip configurato a 50 Hz)
-// 2. set_pulse_us — DA FARE: impulso = [registro, ON_L, ON_H, OFF_L, OFF_H] · count = us/4.88
-// 3. respiro      — DA FARE: loop, CH0 oscilla piano piano tra 1400 e 1600 us
+// 2. set_pulse_us — FATTO (commit 95b7a9a): count = us*4096/20000,
+//    5 byte [0x06+4*canale, 0, 0, OFF_L, OFF_H]
+// 3. respiro      — DA FARE (prossimo gesto): loop, CH0 oscilla piano piano
+//    tra 1400 e 1600 us (serve la pausa: vTaskDelay + pdMS_TO_TICKS)
 // Verifica finale: flash -> alimentatore 6,0 V / 3 A con uscita spenta -> accendi -> respiro.
 
 static const char *TAG = "main";

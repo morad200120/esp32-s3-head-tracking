@@ -16,7 +16,7 @@ vision e controllo in loop chiuso, un passo alla volta.
 
 - T0 ✅ toolchain (build, flash, monitor)
 - T1 ✅ scan del bus I2C (device 0x40 trovato)
-- T2 🔧 in corso — driver `PCAController` con `init()` e `begin()`; restano `set_pulse_us` e il respiro del servo
+- T2 🔧 in corso — driver completo (`init`, `begin`, `set_pulse_us`); resta il respiro del servo, poi la prova su scheda
 
 ## Toolchain
 
