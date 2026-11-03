@@ -7,5 +7,7 @@ CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
 CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
 CONFIG_ESP32S3_DATA_CACHE_64KB=y
-# Console primaria sulla USB nativa (COM3): log + input da terminale (REPL)
-CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+# Console primaria: UART (porta col bridge USB-UART). NOTA 2026-10-30:
+# la porta USB nativa e' morta improvvisamente; se torna (cavo/driver),
+# per la REPL serviva CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG (vedi 29b4fb0).
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
