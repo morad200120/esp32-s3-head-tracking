@@ -1,6 +1,6 @@
 # Progetto: Head Tracking Motorizzato — Il quadro di riferimento
 
-*Aggiornato al 2026-10-28 · T1 superata, Tappa 2 in corso — driver completo (init/begin/set_pulse_us); resta il respiro*
+*Aggiornato al 2026-11-11 · T2 superata (respiro verificato su scheda) — prossima: T3, classe `Servo` + calibrazione*
 
 ---
 
@@ -29,7 +29,9 @@ lentamente. Nessun graffio meccanico, nessun reset dell'ESP32, nessun scatto vio
 |---|---|
 | Meccanica pan-tilt stampata 3D (base 120 mm, cuscinetto 6805Z, staffa) | **montata** |
 | 2× servo MG996R (pan + tilt) | **montati**, su CH0/CH1 del PCA9685 (da confermare canale tilt) |
-| ESP32-S3 DevKit (USB nativa su **COM3**) | ok |
+| Scheda ESP32-S3: **DevKit classica** (console su UART) | in uso — T2 verificata su questa |
+| ~~DevKitC originaria~~ (USB nativa morta, brownout, flash non deterministica) | ❌ rottamata 2026-10-31 |
+| goouuu ESP32-S3-CAM di riserva (camera OV2640 a bordo) | 💤 accantonata — opzione camera per T4 |
 | PCA9685 (I2C **0x40**), SDA=GPIO8, SCL=GPIO9 | cablato |
 | Telecamera USB (sensore IMX662) | **non ancora acquistata/ricevuta** |
 | Alimentatore da banco 30 V / 5 A | impostare **6,0 V**, limite **3 A** |
@@ -70,8 +72,8 @@ Decisioni già prese (e alternative scartate):
 |---|---|---|---|
 | T0 | Toolchain: build, flash, monitor seriale | `idf.py -p COM3 flash monitor` mostra i log | ✅ fatto |
 | T1 | **I2C: scan del bus** | il log elenca `0x40` (+ probabilmente `0x70`) | ✅ superata |
-| T2 | Primo movimento servo | il servo CH0 "respira" 1400–1600 µs piano piano | 🔧 in corso — init/begin/set_pulse_us fatte; restano respiro e prova su scheda |
-| T3 | Classe `Servo` + calibrazione | min/center/max di pan e tilt salvati; soft limit e slew limiter funzionanti | ⬜ |
+| T2 | Primo movimento servo | il servo CH0 "respira" 1400–1600 µs piano piano | ✅ superata 2026-11-11 |
+| T3 | Classe `Servo` + calibrazione | min/center/max di pan e tilt salvati; soft limit e slew limiter funzionanti | 🔧 prossima — primo gesto: call-site in `main` |
 | T4 | Occhi: face detection su PC | finestra col rettangolo sulla faccia, FPS a schermo | ⬜ (attesa camera) |
 | T5 | Ponte seriale PC→ESP32 | l'ESP32 riceve `dx,dy` e fa eco; il PC stampa l'eco | ⬜ |
 | T6 | Circuito chiuso | la testa segue la faccia; taratura di Kp, deadband, slew | ⬜ |
@@ -107,14 +109,16 @@ Il resto del patto, invariato:
 
 ## 7. Stato del codice (2026-10-24)
 
-- `main/main.cpp` — cablaggio minimo: crea `PCAController`, chiama `init(GPIO_NUM_8, GPIO_NUM_9)`
-  e `begin()`, logga entrambi gli esiti con `esp_err_to_name`; in testa il piano di T2 vivo.
+- `main/main.cpp` — **il respiro di T2** (verificato su scheda 2026-11-11): init + begin + log,
+  partenza dal centro, CH0 che oscilla piano 1400↔1600 µs. In testa il piano di tappa.
   Nota storica: il codice dello scan I2C di T1 non fu mai committato e si è perso — lezione
   «commit piccoli e frequenti», ormai in pratica (vedi diario).
-- `components/pca9685-controller/` — **driver attivo**: classe `PCAController` con `init()`
-  (bus I2C + device 0x40 a 100 kHz) e `begin()` (SLEEP → prescaler 121 → RESTART, PWM a
-  50 Hz). Commenti completi, `constexpr kTimeoutMs` a file scope. La classe `Servo` di T3
-  nascerà sopra questa, come facciata. CMakeLists a posto (dipendenze dichiarate da entrambi i lati).
+- `components/pca9685-controller/` — **driver completo**: classe `PCAController` con `init()`
+  (bus I2C + device 0x40 a 100 kHz), `begin()` (SLEEP → prescaler 121 → RESTART, PWM a
+  50 Hz) e `set_pulse_us(canale, µs)` (count = µs×4096÷20000, transazione da 5 byte).
+  La classe `Servo` di T3 nasce sopra questa, come facciata. CMakeLists a posto.
+- Strumenti diagnostici preservati in history: REPL di calibrazione (`29b4fb0`, da
+  riadattare alla console UART) e scan I2C multi-pin (`4535bbb`).
 - `sdkconfig.defaults` — le impostazioni prestazionali vivono QUI (modifiche a mano al
   `sdkconfig` vengono respinte da kconfig); backup del vecchio in `sdkconfig.pre-maxperf.bak`
   (presente su disco, ignorato da git).
@@ -133,7 +137,7 @@ Il resto del patto, invariato:
   nodi dentro contenitori richiedono il percorso completo (`pc.err`, non `err`); nelle
   `sql_table` la fascia titolo usa `fill`+`font-color`, le righe usano lo `stroke` come sfondo
   (metterlo tenue per il testo scuro); i glifi ∈/⬜/❌ mancano nel font integrato.
-- **Tappa 2, consegna in corso**: fatte `init()`, `begin()` e `set_pulse_us()` nel
-  componente (commit `95b7a9a`; count = µs×4096÷20000, transazione da 5 byte). Resta il
-  loop del respiro 1400–1600 µs su CH0. Procedura di accensione: firmware che comanda il
-  centro → alimentatore 6,0 V / 3 A, uscita spenta → accendere → respiro.
+- **Tappa 3, consegna attiva**: primo gesto = il **call-site** — in `main.cpp`, in commenti
+  italiani, il "come vorrei usare" la classe `Servo` (costruzione con driver+canale,
+  calibrazione, `write`). La classe nasce per adempiere quel desiderio; poi: calibrazione
+  reale (tool REPL riadattato a UART), soft limit, slew limiter, persistenza in NVS.
