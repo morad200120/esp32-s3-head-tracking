@@ -71,6 +71,10 @@ compile_commands.json
 # CodeGraph (indice locale del codice)
 .codegraph/
 
+# Meccanica: output dello slicer (ricavabile dalle fonti) e archivi scaricati
+*.gcode
+*.zip
+
 # Windows specific
 Thumbs.db
 ehthumbs.db
