@@ -113,10 +113,12 @@ Il resto del patto, invariato:
   partenza dal centro, CH0 che oscilla piano 1400↔1600 µs. In testa il piano di tappa.
   Nota storica: il codice dello scan I2C di T1 non fu mai committato e si è perso — lezione
   «commit piccoli e frequenti», ormai in pratica (vedi diario).
-- `components/pca9685-controller/` — **driver completo**: classe `PCAController` con `init()`
+- `components/pca9685/` — **la libreria costruita attorno al chip**, in due strati:
+  `controller/` — driver completo: classe `PCAController` con `init()`
   (bus I2C + device 0x40 a 100 kHz), `begin()` (SLEEP → prescaler 121 → RESTART, PWM a
   50 Hz) e `set_pulse_us(canale, µs)` (count = µs×4096÷20000, transazione da 5 byte).
-  La classe `Servo` di T3 nasce sopra questa, come facciata. CMakeLists a posto.
+  La classe `Servo` di T3 nasce nella sottocartella `servo/`, come facciata sopra il
+  driver. CMakeLists unico alla radice della componente.
 - Strumenti diagnostici preservati in history: REPL di calibrazione (`29b4fb0`, da
   riadattare alla console UART) e scan I2C multi-pin (`4535bbb`).
 - `sdkconfig.defaults` — le impostazioni prestazionali vivono QUI (modifiche a mano al

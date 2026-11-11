@@ -7,7 +7,7 @@ vision e controllo in loop chiuso, un passo alla volta.
 ## Struttura
 
 - `main/` — firmware ESP-IDF (entry point)
-- `components/pca9685-controller/` — driver del PCA9685 (I2C → PWM per i servi)
+- `components/pca9685/` — la libreria del chip: `controller/` (driver I2C→PWM) + `servo/` (classe `Servo`)
 - `docs/progetto.md` — **il quadro completo**: obiettivi, architettura, roadmap a tappe, metodo di lavoro
 - `docs/diario.md` — diario di tappa (cosa imparato / pattern riusabile / cosa rifarei)
 - `docs/diagrammi/` — schematiche in D2 (architettura, collegamenti, firmware-stack)
