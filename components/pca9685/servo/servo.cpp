@@ -1,4 +1,4 @@
-// servo.cpp — Servo implementation: degrees -> microseconds -> driver.
+// servo.cpp — la catena: gradi -> microsecondi -> driver.
 
 #include "servo.hpp"
 
@@ -18,7 +18,6 @@ esp_err_t Servo::center()
 
 esp_err_t Servo::write(int degrees)
 {
-    // Plan: clamp -> convert -> command the driver -> remember where I am.
     if (degrees < 0) {
         degrees = 0;
     }
@@ -32,9 +31,7 @@ esp_err_t Servo::write(int degrees)
 
 uint16_t Servo::degrees_to_us(int degrees) const
 {
-    // Piecewise linear map: the measured center is honored exactly, because
-    // real servos are rarely symmetric. Multiply FIRST, divide after:
-    // integer division truncates (the parenthesis lesson of T2).
+    // Moltiplica PRIMA di dividere: la divisione intera tronca (lezione di T2).
     if (degrees <= 90) {
         return cal_.min_us + degrees * (cal_.center_us - cal_.min_us) / 90;
     }

@@ -1,35 +1,35 @@
 #pragma once
-// servo.hpp — Servo class (T3): one physical servo on a PCA9685 channel,
-// with its own calibration. The outside world speaks degrees; this class
-// owns the conversion, the limits and (later) the slew rate.
+// servo.hpp — un servo fisico su un canale del PCA9685, con la sua calibrazione.
+// Il mondo fuori parla di gradi; conversione e limiti vivono qui dentro.
 
 #include "esp_err.h"
 #include "pca9685-controller.hpp"
 #include <cstdint>
 
 struct Calibration {
-    uint16_t min_us;     // low endpoint, microseconds (e.g. 1000)
-    uint16_t center_us;  // rest position (e.g. 1500)
-    uint16_t max_us;     // high endpoint (e.g. 2000)
+    uint16_t min_us;     // estremo basso, in MICROsecondi (es. 1000)
+    uint16_t center_us;  // posizione di riposo (es. 1500)
+    uint16_t max_us;     // estremo alto (es. 2000)
 };
 
 class Servo {
 public:
-    // Build one servo: `driver` it commands, `channel` it lives on, `cal` its personality.
+    // driver = chi comando (reference all'originale); channel = dove vivo; cal = la mia personalità.
     Servo(PCAController &driver, uint8_t channel, Calibration cal);
 
-    // Move to the rest position taken from the calibration.
+    // Va alla posizione di riposo presa dalla calibrazione.
     esp_err_t center();
 
-    // Move to `degrees` (0-180), clamped to the calibrated range.
+    // Va all'angolo richiesto, clampato a 0-180 (soft limit).
     esp_err_t write(int degrees);
 
 private:
-    // Two-segment linear map: 0-90 -> [min_us, center_us], 90-180 -> [center_us, max_us].
+    // Mappa lineare a due tratti (0-90 -> min..centro, 90-180 -> centro..max):
+    // onora il centro reale misurato, che quasi mai sta a metà del campo.
     uint16_t degrees_to_us(int degrees) const;
 
-    PCAController &pca;  // the driver: reference to the original (explicit wiring)
-    uint8_t channel_;    // which channel of the chip I live on
-    Calibration cal_;    // my measured personality
-    int position_;       // last commanded position in degrees (for the future slew limiter)
+    PCAController &pca;
+    uint8_t channel_;
+    Calibration cal_;
+    int position_;       // ultima posizione comandata, in gradi (servirà allo slew)
 };
