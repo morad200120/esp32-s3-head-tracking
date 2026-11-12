@@ -104,8 +104,11 @@ Il resto del patto, invariato:
 - Criteri di accettazione per tappa: colonna «superata quando» + domande di verifica +
   **diario compilato**.
 - Complicare è vietato: due file e una sorpresa valgono più di un framework.
-- Insegnamento: un concetto per volta, con analogie dal web (REST, DI, composition root,
-  connection pool).
+- Insegnamento: un concetto per volta, con analogie concrete (meccanica, elettronica,
+  vita reale) — MAI dal mondo web (revoca esplicita dell'utente, 2026-11-12).
+- Stile del codice (2026-11-12): identificatori e messaggi in **inglese**; commenti in
+  **italiano**, solo dove spiegano il perché (trappole, contratti, unità) — mai narrativa
+  dell'ovvio.
 
 ## 7. Stato del codice (2026-10-24)
 
