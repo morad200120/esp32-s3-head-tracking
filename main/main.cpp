@@ -97,9 +97,9 @@ static void control_task(void *)
 {
     TickType_t wake = xTaskGetTickCount();
     const TickType_t silence = pdMS_TO_TICKS(kSilenceMs);
-    int status_div = 0;
     const char *stato = "HOLD";
-
+    const char *prev = "BOOT";           // stampa S solo al cambio di stato:
+                                         // niente piu' pioggia di righe nel monitor
     while (true) {
         if (s_centerCmd) {
             s_centerCmd = false;
@@ -126,8 +126,8 @@ static void control_task(void *)
         s_pan->tick();
         s_tilt->tick();
 
-        if (++status_div >= 25) {        // 25 tick = ~2 righe di stato al secondo
-            status_div = 0;
+        if (stato != prev) {
+            prev = stato;
             printf("S %d %d %s\n", s_pan->position(), s_tilt->position(), stato);
         }
 
