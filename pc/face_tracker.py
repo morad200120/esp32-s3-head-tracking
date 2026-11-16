@@ -56,8 +56,13 @@ def main() -> None:
 
     ser = None
     if args.port:
-        ser = serial.Serial(args.port, 115200, timeout=0.01)
-        print(f"seriale aperta su {args.port} — chiudi con Q nella finestra video")
+        try:
+            ser = serial.Serial(args.port, 115200, timeout=0.01)
+            print(f"seriale aperta su {args.port} — chiudi con Q nella finestra video")
+        except serial.SerialException as exc:
+            print(f"ERRORE: seriale {args.port} non apribile ({exc}).")
+            print("Causa tipica: il monitor ESP-IDF e' ancora aperto su quella porta.")
+            print("Continuo in modalita' VIDEO-ONLY (nessun invio all'ESP32).")
 
     detector = mp_vision.FaceDetector.create_from_options(
         mp_vision.FaceDetectorOptions(

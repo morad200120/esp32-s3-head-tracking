@@ -129,6 +129,7 @@ static void control_task(void *)
     const TickType_t silence = pdMS_TO_TICKS(kSilenceMs);
     const char *stato = "HOLD";
     const char *prev = "BOOT";           // S solo al cambio di stato: console pulita
+    int diag_div = 0;                    // riga diagnostica ~1 volta al secondo
 
     while (true) {
         if (s_centerCmd) {
@@ -163,6 +164,18 @@ static void control_task(void *)
         if (strcmp(stato, prev) != 0) {  // strcmp: i puntatori a letterali non
             prev = stato;                // si confrontano per contenuto da soli
             printf("S %d %d %s\n", s_pan->position(), s_tilt->position(), stato);
+        }
+
+        // Diagnostica 1 Hz: stato, posizioni, ultimo errore ricevuto, eta'.
+        // Con questa riga si vede SUBITO se il PC invia, se e' TRK o HOLD,
+        // e se la testa e' ferma perche' convergente o perche' sorda.
+        if (++diag_div >= 50) {
+            diag_div = 0;
+            const TickType_t age_ms =
+                (xTaskGetTickCount() - s_lastMsg) * portTICK_PERIOD_MS;
+            printf("X %s pan %d tilt %d dx %.2f dy %.2f eta %u ms\n",
+                   stato, s_pan->position(), s_tilt->position(),
+                   (double)s_dx, (double)s_dy, (unsigned)age_ms);
         }
 
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(kPeriodMs));
