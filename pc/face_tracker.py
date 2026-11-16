@@ -25,7 +25,11 @@ import mediapipe as mp
 from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision as mp_vision
 
-SEND_HZ = 30          # ritmo dell'invio all'ESP32 (il loop di controllo gira a 50)
+SEND_HZ = 50          # ritmo dell'invio all'ESP32: 50 = il ritmo del suo loop
+                      # di controllo; piu' in la' il loop non ha bocca per di piu'
+FLIP = True           # preview a specchio: l'immagine e' girata PRIMA del
+                      # rilevamento, cosi' quello che vedi muoversi a destra
+                      # nella finestra e' esattamente dx > 0
 MODEL = Path(__file__).resolve().parent / "blaze_face_short_range.tflite"
 
 
@@ -73,6 +77,10 @@ def main() -> None:
         if not ok:
             print("webcam chiusa")
             break
+
+        if FLIP:
+            frame = cv2.flip(frame, 1)   # specchio prima del rilevamento:
+                                         # occhio e dx dicono la stessa cosa
 
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         result = detector.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
