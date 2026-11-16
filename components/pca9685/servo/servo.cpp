@@ -1,4 +1,5 @@
 // servo.cpp — la catena: gradi -> microsecondi -> driver, con lentezza controllata.
+// Il movimento vive in µs: passetti frazionari a ogni tick = moto continuo.
 
 #include "servo.hpp"
 
@@ -6,46 +7,60 @@ Servo::Servo(PCAController &driver, uint8_t channel, Calibration cal)
     : pca(driver),
       channel_(channel),
       cal_(cal),
-      position_(90),
-      target_(90),
-      slew_(1)
+      pos_us_(cal.center_us),
+      target_us_(cal.center_us),
+      slew_(4.0f)
 {
 }
 
 esp_err_t Servo::center()
 {
-    position_ = 90;
-    target_ = 90;
+    pos_us_ = cal_.center_us;
+    target_us_ = cal_.center_us;
     return pca.set_pulse_us(channel_, cal_.center_us);
 }
 
 esp_err_t Servo::write(int degrees)
 {
-    position_ = clamp(degrees);
-    target_ = position_;
-    return pca.set_pulse_us(channel_, degrees_to_us(position_));
+    target_us_ = degrees_to_us(clamp(degrees));
+    pos_us_ = target_us_;
+    return pca.set_pulse_us(channel_, target_us_);
 }
 
 void Servo::set_target(int degrees)
 {
-    target_ = clamp(degrees);
+    target_us_ = degrees_to_us(clamp(degrees));
 }
 
-// Un passo del movimento: mai più di slew_ gradi. Chi chiama tick() decide il
-// ritmo (50 Hz nel loop): la lentezza sta qui, il tempo sta fuori.
+// Un passo del moto: mai più di slew_ µs, e l'ultimo passo atterra esatto
+// (niente ping-pong attorno al bersaglio).
 void Servo::tick()
 {
-    if (position_ == target_) {
+    if (pos_us_ == (float)target_us_) {
         return;
     }
-    int delta = target_ - position_;
-    if (delta > (int)slew_) {
+    float delta = (float)target_us_ - pos_us_;
+    if (delta > slew_) {
         delta = slew_;
-    } else if (delta < -(int)slew_) {
-        delta = -(int)slew_;
+    } else if (delta < -slew_) {
+        delta = -slew_;
     }
-    position_ += delta;
-    pca.set_pulse_us(channel_, degrees_to_us(position_));
+    pos_us_ += delta;
+    if ((delta > 0.0f && pos_us_ > (float)target_us_) ||
+        (delta < 0.0f && pos_us_ < (float)target_us_)) {
+        pos_us_ = target_us_;
+    }
+    pca.set_pulse_us(channel_, (uint16_t)pos_us_);
+}
+
+int Servo::target() const
+{
+    return us_to_degrees(target_us_);
+}
+
+int Servo::position() const
+{
+    return us_to_degrees((uint16_t)pos_us_);
 }
 
 int Servo::clamp(int degrees)
@@ -59,11 +74,26 @@ int Servo::clamp(int degrees)
     return degrees;
 }
 
+// Moltiplica PRIMA di dividere: la divisione intera tronca (lezione di T2).
 uint16_t Servo::degrees_to_us(int degrees) const
 {
-    // Moltiplica PRIMA di dividere: la divisione intera tronca (lezione di T2).
     if (degrees <= 90) {
         return cal_.min_us + degrees * (cal_.center_us - cal_.min_us) / 90;
     }
     return cal_.center_us + (degrees - 90) * (cal_.max_us - cal_.center_us) / 90;
+}
+
+// Inversa della mappa, per lo stato: da µs riporta i gradi (due tratti).
+int Servo::us_to_degrees(uint16_t us) const
+{
+    if (us <= cal_.center_us) {
+        if (cal_.center_us == cal_.min_us) {
+            return 90;
+        }
+        return (int)((us - cal_.min_us) * 90 / (cal_.center_us - cal_.min_us));
+    }
+    if (cal_.max_us == cal_.center_us) {
+        return 90;
+    }
+    return 90 + (int)((us - cal_.center_us) * 90 / (cal_.max_us - cal_.center_us));
 }

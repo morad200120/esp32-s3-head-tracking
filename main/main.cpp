@@ -124,8 +124,10 @@ static void control_task(void *)
     while (true) {
         if (s_centerCmd) {
             s_centerCmd = false;
-            s_pan->center();
-            s_tilt->center();
+            s_dx = 0.0f;                // il centro diventa l'ultimo errore noto:
+            s_dy = 0.0f;                // il loop lo riconferma a ogni tick, cosi'
+            s_pan->set_target(90);      // non torna indietro alla posizione di prima
+            s_tilt->set_target(90);     // e il viaggio verso il centro e' dolce
         }
 
         const TickType_t now = xTaskGetTickCount();
@@ -161,8 +163,8 @@ extern "C" void app_main(void)
 
     s_pan = new Servo(s_driver, kPanChannel, kCalPan);
     s_tilt = new Servo(s_driver, kTiltChannel, kCalTilt);
-    s_pan->set_slew(1);                  // 1 grado/tick a 50 Hz = 50 gradi/s
-    s_tilt->set_slew(1);
+    s_pan->set_slew(4.0f);               // 4 µs/tick a 50 Hz = 200 µs/s ≈ 36°/s
+    s_tilt->set_slew(4.0f);              // corsa piena in ~5 s: morbido
     s_pan->center();
     s_tilt->center();
 

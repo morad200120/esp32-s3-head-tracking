@@ -1,6 +1,8 @@
 #pragma once
 // servo.hpp — un servo fisico su un canale del PCA9685, con la sua calibrazione.
 // Il mondo fuori parla di gradi; conversione, limiti e lentezza vivono qui.
+// Il movimento controllato avviene nello spazio dei MICROSECONDI: passi da
+// pochi µs a ogni tick = moto continuo, senza stop-and-go da grado in grado.
 
 #include "esp_err.h"
 #include "pca9685-controller.hpp"
@@ -21,28 +23,31 @@ public:
     esp_err_t write(int degrees);
 
     // Movimento controllato: fisso il bersaglio, poi tick() — chiamato a 50 Hz —
-    // avvicina la posizione di al massimo slew_ gradi per passo.
+    // avvicina la posizione di al massimo slew_ microsecondi per passo.
     void set_target(int degrees);
     void tick();
-    int target() const { return target_; }
-    int position() const { return position_; }
+    int target() const;
+    int position() const;
 
-    // Va alla posizione di riposo presa dalla calibrazione.
+    // Centro immediato (probe/parking). Nel loop si usa set_target(90):
+    // il viaggio deve essere dolce anche lui.
     esp_err_t center();
 
-    // slew_ = gradi per tick: a 50 Hz, 1 grado/tick = 50 gradi/s.
-    void set_slew(uint8_t degrees_per_tick) { slew_ = degrees_per_tick; }
+    // slew_ = microsecondi per tick. A 50 Hz: µs/tick x 50 = µs al secondo
+    // (circa 5,6 µs = 1 grado, per confronto).
+    void set_slew(float us_per_tick) { slew_ = us_per_tick; }
 
 private:
-    // Mappa lineare a due tratti (0-90 -> min..centro, 90-180 -> centro..max):
-    // onora il centro reale misurato, che quasi mai sta a metà del campo.
+    // Mappe lineari a due tratti (0-90 <-> min..centro, 90-180 <-> centro..max):
+    // onorano il centro reale, che quasi mai sta a metà del campo.
     uint16_t degrees_to_us(int degrees) const;
+    int us_to_degrees(uint16_t us) const;
     static int clamp(int degrees);
 
     PCAController &pca;
     uint8_t channel_;
     Calibration cal_;
-    int position_;
-    int target_;
-    uint8_t slew_;
+    float pos_us_;        // posizione comandata attuale, µs (float: passi frazionari)
+    uint16_t target_us_;  // dove sto andando, µs
+    float slew_;
 };
