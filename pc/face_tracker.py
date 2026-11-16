@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Face tracker lato PC — T4+T5 del progetto head tracking.
 
-Vede la faccia con la webcam (MediaPipe), misura lo scarto normalizzato
-dx, dy in [-1, 1] rispetto al centro dell'immagine, e lo manda all'ESP32
-sulla seriale come righe "D <dx> <dy>". L'ESP risponde con echi "E ..." e
-righe di stato "S ...", che qui vengono stampate.
+Vede la faccia con la webcam (MediaPipe Tasks API, modello BlazeFace corto
+raggio), misura lo scarto normalizzato dx, dy in [-1, 1] rispetto al centro
+dell'immagine, e lo manda all'ESP32 sulla seriale come righe "D <dx> <dy>".
+L'ESP risponde con echi "E ..." e righe di stato "S ...", stampate qui.
 
 Il PC NON decide gli angoli: misura soltanto (architettura del progetto).
 
@@ -17,12 +17,16 @@ Chiudi il monitor ESP-IDF prima di usare --port (la COM non si condivide).
 
 import argparse
 import time
+from pathlib import Path
 
 import cv2
 import serial
 import mediapipe as mp
+from mediapipe.tasks import python as mp_python
+from mediapipe.tasks.python import vision as mp_vision
 
 SEND_HZ = 30          # ritmo dell'invio all'ESP32 (il loop di controllo gira a 50)
+MODEL = Path(__file__).resolve().parent / "blaze_face_short_range.tflite"
 
 
 def main() -> None:
@@ -32,14 +36,20 @@ def main() -> None:
     parser.add_argument("--width", type=int, default=640)
     args = parser.parse_args()
 
+    if not MODEL.exists():
+        print(f"manca il modello {MODEL.name} accanto allo script")
+        return
+
     ser = None
     if args.port:
         ser = serial.Serial(args.port, 115200, timeout=0.01)
         print(f"seriale aperta su {args.port} — chiudi con Q nella finestra video")
 
-    # model_selection=0: corta distanza (< 2 m) — il caso scrivania.
-    detector = mp.solutions.face_detection.FaceDetection(
-        model_selection=0, min_detection_confidence=0.6)
+    detector = mp_vision.FaceDetector.create_from_options(
+        mp_vision.FaceDetectorOptions(
+            base_options=mp_python.BaseOptions(model_asset_path=str(MODEL)),
+            min_detection_confidence=0.6,
+        ))
 
     cap = cv2.VideoCapture(args.camera)
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, args.width)
@@ -59,26 +69,25 @@ def main() -> None:
             break
 
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        result = detector.process(rgb)
+        result = detector.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
 
         h, w = frame.shape[:2]
         cv2.line(frame, (w // 2, 0), (w // 2, h), (90, 90, 90), 1)
         cv2.line(frame, (0, h // 2), (w, h // 2), (90, 90, 90), 1)
 
         if result.detections:
-            # a parita' di fiducia, la faccia piu' grande e' quella piu' vicina
+            # a parita' di rilevamento, la faccia piu' grande e' la piu' vicina
             best = max(result.detections,
-                       key=lambda d: d.location_data.relative_bounding_box.width
-                       * d.location_data.relative_bounding_box.height)
-            box = best.location_data.relative_bounding_box
-            cx = box.xmin + box.width / 2.0        # 0..1
-            cy = box.ymin + box.height / 2.0
+                       key=lambda d: d.bounding_box.width * d.bounding_box.height)
+            bb = best.bounding_box                # coordinate in PIXEL
+            cx = (bb.origin_x + bb.width / 2.0) / w      # 0..1
+            cy = (bb.origin_y + bb.height / 2.0) / h
             dx = 2.0 * cx - 1.0                    # -1..1, >0 = faccia a destra
             dy = 2.0 * cy - 1.0                    # >0 = faccia in basso nell'immagine
 
-            p1 = (int(box.xmin * w), int(box.ymin * h))
-            p2 = (int((box.xmin + box.width) * w), int((box.ymin + box.height) * h))
-            cv2.rectangle(frame, p1, p2, (0, 255, 0), 2)
+            cv2.rectangle(frame, (bb.origin_x, bb.origin_y),
+                          (bb.origin_x + bb.width, bb.origin_y + bb.height),
+                          (0, 255, 0), 2)
             cv2.putText(frame, f"dx {dx:+.2f} dy {dy:+.2f}", (10, 30),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
 
