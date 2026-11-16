@@ -58,9 +58,10 @@ def main() -> None:
             running_mode=mp_vision.RunningMode.VIDEO,
         ))
 
-    # CAP_DSHOW: il backend MSMF di Windows ignora il FOURCC e resta su YUY2
-    # (30 fps); con DirectShow il MJPG viene onorato -> 60 fps.
-    cap = cv2.VideoCapture(args.camera, cv2.CAP_DSHOW)
+    # MSMF + MJPG + richiesta esplicita FPS 60: la combinazione misurata a
+    # ~59 fps con la IMX678 (sonda camera_probe.py). SENZA il set FPS 60,
+    # Windows negozia 30; DSHOW invece non apre la camera per indice.
+    cap = cv2.VideoCapture(args.camera, cv2.CAP_MSMF)
     cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, args.width)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, args.height)
