@@ -32,8 +32,9 @@ static const char *TAG = "main";
 static const Calibration kCalPan = {.min_us = 1000, .center_us = 1500, .max_us = 2000};
 static const Calibration kCalTilt = {.min_us = 1000, .center_us = 1500, .max_us = 2000};
 
-static constexpr uint8_t kPanChannel = 15;   // canali accertati 2026-11-12
-static constexpr uint8_t kTiltChannel = 0;
+static constexpr uint8_t kPanChannel = 0;    // CH0 = servo di BASE (rotazione della testa)
+static constexpr uint8_t kTiltChannel = 15;  // CH15 = servo della FOTOCAMERA (inclinazione)
+                                             // accertati sul banco 2026-11-16
 
 static constexpr int kPanSign = +1;          // -1 se il pan gira al contrario
 static constexpr int kTiltSign = +1;
