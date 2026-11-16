@@ -33,6 +33,10 @@ MIN_CONF = 0.7        # sotto questa fiducia il rilevamento non conta (0.6 lasci
                       # passare falsi positivi: pugni, oggetti tondeggianti)
 MIN_FACE_H = 0.06     # frazione minima di ALTEZZA frame per una faccia credibile:
                       # una faccia da scrivania la supera, un pugno lontano no
+SMOOTH = 0.6          # EMA sullo scarto: 0.6 = 60% del valore vecchio (mata i
+                      # jitter di frame in frame, il costo e' un filo di ritardo)
+DEADBAND = 0.04       # scarti piu' piccoli di questo = 0: la testa non "caccia"
+NOSE_INDEX = 2        # nei 6 keypoint di FaceDetector, il naso e' l'indice 2
 MODEL = Path(__file__).resolve().parent / "blaze_face_short_range.tflite"
 
 
@@ -84,6 +88,9 @@ def main() -> None:
 
     last_send = 0.0
     last_log = 0.0
+    last_nose = None     # ultimo naso visto (px): da' continuita' al tracciamento
+    smooth_dx = 0.0
+    smooth_dy = 0.0
     frames = 0
     fps_t0 = time.time()
     fps = 0.0
@@ -116,29 +123,49 @@ def main() -> None:
         cv2.line(frame, (0, h // 2), (w, h // 2), (90, 90, 90), 1)
 
         if result.detections:
-            # a parita' di rilevamento, la faccia piu' grande e' la piu' vicina
-            best = max(result.detections,
-                       key=lambda d: d.bounding_box.width * d.bounding_box.height)
-            bb = best.bounding_box                # coordinate in PIXEL
-            score = best.categories[0].score if best.categories else 0.0
+            # Continuita' prima di tutto: se c'e' un naso tracciato, resta sulla
+            # detection piu' vicina ad esso (uccide i salti verso falsi positivi
+            # appariscenti); altrimenti parte dalla faccia piu' grande.
+            cand = []
+            for d in result.detections:
+                bb = d.bounding_box
+                if bb.height < MIN_FACE_H * h:
+                    continue          # filtro anti-falsi-positivi (pugni lontani)
+                if d.keypoints and len(d.keypoints) > NOSE_INDEX:
+                    kp = d.keypoints[NOSE_INDEX]           # la punta del naso
+                    nx = kp.x * w if kp.x <= 2.0 else kp.x
+                    ny = kp.y * h if kp.y <= 2.0 else kp.y
+                else:
+                    nx = bb.origin_x + bb.width / 2.0
+                    ny = bb.origin_y + bb.height / 2.0
+                cand.append((nx, ny, bb, d))
 
-            # Filtro anti-falsi-positivi: pugni e oggetti lontani danno box
-            # piccoli; una faccia da distanza scrivania no.
-            if bb.height < MIN_FACE_H * h:
-                cv2.rectangle(frame, (bb.origin_x, bb.origin_y),
-                              (bb.origin_x + bb.width, bb.origin_y + bb.height),
-                              (0, 200, 255), 1)
-                cv2.putText(frame, "box piccolo: scartato", (10, 60),
+            if not cand:
+                cv2.putText(frame, "solo box piccoli: scartati", (10, 60),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 200, 255), 2)
             else:
-                cx = (bb.origin_x + bb.width / 2.0) / w      # 0..1
-                cy = (bb.origin_y + bb.height / 2.0) / h
-                dx = 2.0 * cx - 1.0                    # -1..1, >0 = faccia a destra
-                dy = 2.0 * cy - 1.0                    # >0 = faccia in basso nell'immagine
+                if last_nose is not None:
+                    nx, ny, bb, det = min(
+                        cand, key=lambda c: (c[0] - last_nose[0]) ** 2
+                        + (c[1] - last_nose[1]) ** 2)
+                else:
+                    nx, ny, bb, det = max(
+                        cand, key=lambda c: c[2].width * c[2].height)
+                last_nose = (nx, ny)
+                score = det.categories[0].score if det.categories else 0.0
+
+                # Scarto dal NASO (non dal centro del box: il box pulsa, il naso no)
+                dx_raw = 2.0 * nx / w - 1.0        # -1..1, >0 = naso a destra
+                dy_raw = 2.0 * ny / h - 1.0
+                smooth_dx = SMOOTH * smooth_dx + (1.0 - SMOOTH) * dx_raw
+                smooth_dy = SMOOTH * smooth_dy + (1.0 - SMOOTH) * dy_raw
+                dx = 0.0 if abs(smooth_dx) < DEADBAND else smooth_dx
+                dy = 0.0 if abs(smooth_dy) < DEADBAND else smooth_dy
 
                 cv2.rectangle(frame, (bb.origin_x, bb.origin_y),
                               (bb.origin_x + bb.width, bb.origin_y + bb.height),
-                              (0, 255, 0), 2)
+                              (0, 255, 0), 1)
+                cv2.circle(frame, (int(nx), int(ny)), 7, (0, 0, 255), 2)
                 cv2.putText(frame, f"dx {dx:+.2f} dy {dy:+.2f} conf {score:.2f}",
                             (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
 
@@ -153,6 +180,7 @@ def main() -> None:
                     last_send = now
                     ser.write(f"D {dx:.3f} {dy:.3f}\n".encode())
         else:
+            last_nose = None
             cv2.putText(frame, "no face", (10, 30),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
 

@@ -6,6 +6,7 @@
 #include "freertos/task.h"
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 // T5+T6 — firmware completo del head tracking, con console REPL.
 //
@@ -136,8 +137,16 @@ static void control_task(void *)
         const TickType_t now = xTaskGetTickCount();
         if (s_lastMsg != 0 && (now - s_lastMsg) <= silence) {
             stato = "TRK";
-            s_pan->set_target(90 + kPanSign * (int)(s_dx * kGain * kPanHalfRange));
-            s_tilt->set_target(90 + kTiltSign * (int)(s_dy * kGain * kTiltHalfRange));
+            // clamp di difesa in profondita': il confine comando gia' limita,
+            // ma lo stato e' condiviso — il loop non si fida di nessuno
+            float dx = s_dx;
+            float dy = s_dy;
+            if (dx > 1.0f) dx = 1.0f;
+            if (dx < -1.0f) dx = -1.0f;
+            if (dy > 1.0f) dy = 1.0f;
+            if (dy < -1.0f) dy = -1.0f;
+            s_pan->set_target(90 + kPanSign * (int)(dx * kGain * kPanHalfRange));
+            s_tilt->set_target(90 + kTiltSign * (int)(dy * kGain * kTiltHalfRange));
         } else {
             stato = "HOLD";              // nessuna novita': resta dov'e'
         }
@@ -145,8 +154,8 @@ static void control_task(void *)
         s_pan->tick();
         s_tilt->tick();
 
-        if (stato != prev) {
-            prev = stato;
+        if (strcmp(stato, prev) != 0) {  // strcmp: i puntatori a letterali non
+            prev = stato;                // si confrontano per contenuto da soli
             printf("S %d %d %s\n", s_pan->position(), s_tilt->position(), stato);
         }
 
