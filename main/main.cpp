@@ -1,27 +1,30 @@
 #include "esp_log.h"
+#include "esp_console.h"
 #include "pca9685-controller.hpp"
 #include "servo.hpp"
-#include "driver/uart.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <cstdio>
+#include <cstdlib>
 
-// T5+T6 — firmware completo del head tracking (deadline 2026-11-22).
+// T5+T6 — firmware completo del head tracking, con console REPL.
 //
-// Protocollo seriale (USB-UART 115200, righe ASCII terminate da '\n'):
-//   PC -> ESP:  "D <dx> <dy>"   errore normalizzato [-1,1] dalla faccia
-//               "C"             torna al centro
-//   ESP -> PC:  "E ..."         eco di conferma (il PC lo stampa: criterio T5)
-//               "S <pan> <tilt> <stato>"   stato a 2 Hz, TRK o HOLD
+// Console: prompt 'head>', eco dei tasti, cronologia (frecce su/giu'), editing
+// di riga: si scrive comandi anche mentre i log scorrono, senza collisioni.
+// Il PC usa la stessa porta e le stesse righe (la REPL le esegue uguale):
+// un solo canale, una riga alla volta, elaborate in ordine d'arrivo — chi
+// parla per ultimo aggiorna lo stato (con il PC in streaming, comanda il PC).
 //
-// Loop di controllo a 50 Hz: dx,dy freschi -> bersaglio = centro + guadagno*errore,
-// clampato alla corsa di sicurezza; tick() smorza il movimento (slew).
-// PC muto oltre kSilenceMs -> HOLD: si ferma dov'e', niente isterismi.
+// Comandi (dall'uomo in monitor o dal Python):
+//   D <dx> <dy>   errore normalizzato [-1,1] -> eco "E <dx> <dy>"
+//   C             torna al centro           -> eco "E center"
+//   S             stato su richiesta        -> "S <pan> <tilt>"
+// Dal loop, solo al cambio di stato: "S <pan> <tilt> TRK|HOLD".
 //
-// Segni: dx > 0 = faccia a destra nell'immagine. Se un asse gira al contrario,
-// cambia il segno di kPanSign / kTiltSign (montaggi diversi, un carattere).
-// Calibrazioni provvisorie: i centri veri si misurano col probe (b5fe8bf) e
-// si scrivono qui. Accensione: flash -> 6,0 V / 3 A a uscita spenta -> accendere.
+// Loop a 50 Hz: dx,dy freschi -> bersaglio = 90 + segno·errore·corsa (clampati);
+// tick() smorza a 50 gradi/s. PC muto oltre kSilenceMs -> HOLD.
+// Se un asse gira al contrario: cambia kPanSign / kTiltSign.
+// Accensione: flash -> 6,0 V / 3 A a uscita spenta -> accendere.
 
 static const char *TAG = "main";
 
@@ -41,65 +44,83 @@ static constexpr float kGain = 1.0f;         // 1.0: errore pieno = corsa piena
 static constexpr int kSilenceMs = 500;       // oltre: HOLD
 static constexpr int kPeriodMs = 20;         // 50 Hz
 
-// Il driver vive a livello file: i due task ci costruiscono sopra.
+// Il driver vive a livello file: REPL e task di controllo ci costruiscono sopra.
 static PCAController s_driver;
 static Servo *s_pan = nullptr;
 static Servo *s_tilt = nullptr;
 
-// Stato condiviso tra task seriale e task di controllo: due float e un
-// timestamp, scritti interi e letti interi. Racing benigno; se un giorno
-// servisse rigorso, si protegge con una mutex o una coda.
+// Stato condiviso tra i comandi della REPL e il task di controllo: due float
+// e un orario, scritti e letti interi. Racing benigno.
 static volatile float s_dx = 0.0f;
 static volatile float s_dy = 0.0f;
 static volatile TickType_t s_lastMsg = 0;
 static volatile bool s_centerCmd = false;
 
-// --- task: ricezione righe dal PC ---------------------------------------
+// --- comandi della REPL ---------------------------------------------------
 
-static void serial_rx_task(void *)
+static int cmd_d(int argc, char **argv)
 {
-    char line[64];
-    int len = 0;
-    uint8_t byte = 0;
-
-    while (true) {
-        if (uart_read_bytes(UART_NUM_0, &byte, 1, portMAX_DELAY) <= 0) {
-            continue;
-        }
-        if (byte == '\n' || byte == '\r') {
-            if (len == 0) {
-                continue;
-            }
-            line[len] = '\0';
-            len = 0;
-
-            float dx = 0.0f;
-            float dy = 0.0f;
-            if (sscanf(line, "D %f %f", &dx, &dy) == 2) {
-                s_dx = dx;
-                s_dy = dy;
-                s_lastMsg = xTaskGetTickCount();
-                printf("E %.3f %.3f\n", (double)dx, (double)dy);   // eco (criterio T5)
-            } else if (line[0] == 'C') {
-                s_centerCmd = true;
-                s_lastMsg = xTaskGetTickCount();
-                printf("E center\n");
-            }
-        } else if (len < (int)sizeof(line) - 1) {
-            line[len++] = (char)byte;
-        }
+    if (argc != 3) {
+        printf("uso: D <dx> <dy>   (es. D 0.5 -0.3)\n");
+        return 1;
     }
+    float dx = strtof(argv[1], nullptr);
+    float dy = strtof(argv[2], nullptr);
+    if (dx > 1.0f) dx = 1.0f;    // il firmware non si fida nemmeno di chi
+    if (dx < -1.0f) dx = -1.0f;  // scrive a mano: errore clampato comunque
+    if (dy > 1.0f) dy = 1.0f;
+    if (dy < -1.0f) dy = -1.0f;
+
+    s_dx = dx;
+    s_dy = dy;
+    s_lastMsg = xTaskGetTickCount();
+    printf("E %.3f %.3f\n", (double)dx, (double)dy);
+    return 0;
 }
 
-// --- task: il loop di controllo a 50 Hz ----------------------------------
+static int cmd_c(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    s_centerCmd = true;
+    s_lastMsg = xTaskGetTickCount();
+    printf("E center\n");
+    return 0;
+}
+
+static int cmd_s(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    printf("S %d %d\n", s_pan->position(), s_tilt->position());
+    return 0;
+}
+
+// -Werror: tutti e 7 i campi di esp_console_cmd_t vanno inizializzati.
+static void registra_comando(const char *nome, const char *aiuto,
+                             esp_console_cmd_func_t fn)
+{
+    const esp_console_cmd_t cmd = {
+        .command = nome,
+        .help = aiuto,
+        .hint = nullptr,
+        .func = fn,
+        .argtable = nullptr,
+        .func_w_context = nullptr,
+        .context = nullptr,
+    };
+    ESP_ERROR_CHECK(esp_console_cmd_register(&cmd));
+}
+
+// --- task: il loop di controllo a 50 Hz ------------------------------------
 
 static void control_task(void *)
 {
     TickType_t wake = xTaskGetTickCount();
     const TickType_t silence = pdMS_TO_TICKS(kSilenceMs);
     const char *stato = "HOLD";
-    const char *prev = "BOOT";           // stampa S solo al cambio di stato:
-                                         // niente piu' pioggia di righe nel monitor
+    const char *prev = "BOOT";           // S solo al cambio di stato: console pulita
+
     while (true) {
         if (s_centerCmd) {
             s_centerCmd = false;
@@ -110,15 +131,8 @@ static void control_task(void *)
         const TickType_t now = xTaskGetTickCount();
         if (s_lastMsg != 0 && (now - s_lastMsg) <= silence) {
             stato = "TRK";
-            float dx = s_dx;
-            float dy = s_dy;
-            if (dx > 1.0f) dx = 1.0f;    // clamp dell'errore: il PC a volte
-            if (dx < -1.0f) dx = -1.0f;  // esagera, il firmware non si fida
-            if (dy > 1.0f) dy = 1.0f;
-            if (dy < -1.0f) dy = -1.0f;
-
-            s_pan->set_target(90 + kPanSign * (int)(dx * kGain * kPanHalfRange));
-            s_tilt->set_target(90 + kTiltSign * (int)(dy * kGain * kTiltHalfRange));
+            s_pan->set_target(90 + kPanSign * (int)(s_dx * kGain * kPanHalfRange));
+            s_tilt->set_target(90 + kTiltSign * (int)(s_dy * kGain * kTiltHalfRange));
         } else {
             stato = "HOLD";              // nessuna novita': resta dov'e'
         }
@@ -135,7 +149,7 @@ static void control_task(void *)
     }
 }
 
-// -------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
 
 extern "C" void app_main(void)
 {
@@ -152,12 +166,21 @@ extern "C" void app_main(void)
     s_pan->center();
     s_tilt->center();
 
-    // Il driver UART sulla porta console: riceve i comandi del PC; i log e le
-    // printf continuano a uscire sulla stessa porta.
-    ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 1024, 0, 0, nullptr, 0));
-
-    xTaskCreate(serial_rx_task, "serial_rx", 4096, nullptr, 5, nullptr);
     xTaskCreate(control_task, "control", 4096, nullptr, 5, nullptr);
 
-    ESP_LOGI(TAG, "pronto: manda 'D <dx> <dy>' (o 'C') da terminale");
+    // Console REPL sulla UART del PC: installare il driver lo fa lei.
+    esp_console_repl_t *repl = nullptr;
+    esp_console_repl_config_t repl_config = ESP_CONSOLE_REPL_CONFIG_DEFAULT();
+    repl_config.prompt = "head>";
+    repl_config.max_cmdline_length = 64;
+
+    esp_console_dev_uart_config_t uart_config = ESP_CONSOLE_DEV_UART_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(esp_console_new_repl_uart(&uart_config, &repl_config, &repl));
+
+    registra_comando("D", "D <dx> <dy>: errore normalizzato [-1,1] (anche dal PC)", &cmd_d);
+    registra_comando("C", "C: torna al centro", &cmd_c);
+    registra_comando("S", "S: posizione attuale di pan e tilt", &cmd_s);
+
+    ESP_ERROR_CHECK(esp_console_start_repl(repl));
+    ESP_LOGI(TAG, "pronto: D <dx> <dy>, C, S — (help per la lista)");
 }
