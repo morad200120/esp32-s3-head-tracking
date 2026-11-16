@@ -55,6 +55,7 @@ def main() -> None:
         mp_vision.FaceDetectorOptions(
             base_options=mp_python.BaseOptions(model_asset_path=str(MODEL)),
             min_detection_confidence=0.6,
+            running_mode=mp_vision.RunningMode.VIDEO,
         ))
 
     # CAP_DSHOW: il backend MSMF di Windows ignora il FOURCC e resta su YUY2
@@ -72,9 +73,14 @@ def main() -> None:
     frames = 0
     fps_t0 = time.time()
     fps = 0.0
+    ms_read = 0.0     # strumentazione: ms di lettura frame e di rilevamento,
+    ms_det = 0.0      # per capire chi tiene basso il fps
+    ts_ms = 0         # timestamp crescente per la modalità VIDEO
 
     while True:
+        t0 = time.perf_counter()
         ok, frame = cap.read()
+        ms_read = (time.perf_counter() - t0) * 1000.0
         if not ok:
             print("webcam chiusa")
             break
@@ -85,7 +91,11 @@ def main() -> None:
                                                          # restano coerenti col video
 
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        result = detector.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
+        t1 = time.perf_counter()
+        ts_ms += 1
+        result = detector.detect_for_video(
+            mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts_ms)
+        ms_det = (time.perf_counter() - t1) * 1000.0
 
         h, w = frame.shape[:2]
         cv2.line(frame, (w // 2, 0), (w // 2, h), (90, 90, 90), 1)
@@ -127,8 +137,8 @@ def main() -> None:
             fps = frames / (now - fps_t0)
             frames = 0
             fps_t0 = now
-        cv2.putText(frame, f"{fps:.0f} fps", (w - 90, 30),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 0), 2)
+        cv2.putText(frame, f"{fps:.0f} fps  cam {ms_read:.0f}ms  det {ms_det:.0f}ms",
+                    (10, h - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 0), 2)
 
         cv2.imshow("head tracking — Q per uscire", frame)
         if cv2.waitKey(1) & 0xFF == ord("q"):
