@@ -27,9 +27,8 @@ from mediapipe.tasks.python import vision as mp_vision
 
 SEND_HZ = 50          # ritmo dell'invio all'ESP32: 50 = il ritmo del suo loop
                       # di controllo; piu' in la' il loop non ha bocca per di piu'
-FLIP = True           # preview a specchio: l'immagine e' girata PRIMA del
-                      # rilevamento, cosi' quello che vedi muoversi a destra
-                      # nella finestra e' esattamente dx > 0
+RUOTA_180 = True      # camera montata a testa in giu': l'immagine si raddrutta
+                      # PRIMA del rilevamento, cosi' video e dx/dy restano coerenti
 MODEL = Path(__file__).resolve().parent / "blaze_face_short_range.tflite"
 
 
@@ -58,11 +57,13 @@ def main() -> None:
             min_detection_confidence=0.6,
         ))
 
-    cap = cv2.VideoCapture(args.camera)
-    # MJPG esplicito: con questa camera MJPG fa 60 fps dove YUY2 ne fa 30
+    # CAP_DSHOW: il backend MSMF di Windows ignora il FOURCC e resta su YUY2
+    # (30 fps); con DirectShow il MJPG viene onorato -> 60 fps.
+    cap = cv2.VideoCapture(args.camera, cv2.CAP_DSHOW)
     cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, args.width)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, args.height)
+    cap.set(cv2.CAP_PROP_FPS, 60)
     if not cap.isOpened():
         print(f"webcam {args.camera} non si apre: prova --camera 1")
         return
@@ -78,9 +79,10 @@ def main() -> None:
             print("webcam chiusa")
             break
 
-        if FLIP:
-            frame = cv2.flip(frame, 1)   # specchio prima del rilevamento:
-                                         # occhio e dx dicono la stessa cosa
+        if RUOTA_180:
+            frame = cv2.rotate(frame, cv2.ROTATE_180)   # raddrutta prima del
+                                                         # rilevamento: dx e dy
+                                                         # restano coerenti col video
 
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         result = detector.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
