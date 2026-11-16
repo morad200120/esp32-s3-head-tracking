@@ -37,8 +37,10 @@ static constexpr uint8_t kPanChannel = 0;    // CH0 = servo di BASE (rotazione d
 static constexpr uint8_t kTiltChannel = 15;  // CH15 = servo della FOTOCAMERA (inclinazione)
                                              // accertati sul banco 2026-11-16
 
-static constexpr int kPanSign = +1;          // -1 se il pan gira al contrario
-static constexpr int kTiltSign = +1;
+// Segni: il loop deve CONVERGERE (la testa va VERSO la faccia). Segni invertiti
+// = loop divergente: la testa scappa e si pianta sull'estremo (visto 2026-11-16).
+static constexpr int kPanSign = -1;
+static constexpr int kTiltSign = -1;
 static constexpr int kPanHalfRange = 70;     // corsa dell'inseguimento (gradi dal
 static constexpr int kTiltHalfRange = 40;    // centro): margine di sicurezza mio —
                                              // allargala dopo aver misurato i limiti
