@@ -177,8 +177,9 @@ extern "C" void app_main(void)
 
     s_pan = new Servo(s_driver, kPanChannel, kCalPan);
     s_tilt = new Servo(s_driver, kTiltChannel, kCalTilt);
-    s_pan->set_slew(4.0f);               // 4 µs/tick a 50 Hz = 200 µs/s ≈ 36°/s
-    s_tilt->set_slew(4.0f);              // corsa piena in ~5 s: morbido
+    s_pan->set_slew(10.0f);              // 10 µs/tick a 50 Hz = 500 µs/s ≈ 90°/s:
+    s_tilt->set_slew(10.0f);             // pasos da 10 us a ogni tick = continui
+                                         // (sopra la deadband del servo, senza scatti)
     s_pan->center();
     s_tilt->center();
 
