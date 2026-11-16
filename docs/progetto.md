@@ -33,7 +33,7 @@ lentamente. Nessun graffio meccanico, nessun reset dell'ESP32, nessun scatto vio
 | ~~DevKitC originaria~~ (USB nativa morta, brownout, flash non deterministica) | ❌ rottamata 2026-10-31 |
 | goouuu ESP32-S3-CAM di riserva (camera OV2640 a bordo) | 💤 accantonata — opzione camera per T4 |
 | PCA9685 (I2C **0x40**), SDA=GPIO8, SCL=GPIO9 | cablato |
-| Telecamera USB (sensore IMX662) | **non ancora acquistata/ricevuta** |
+| Telecamera USB **arrivata** (IMX678, 4K/60 MJPG, USB3-C, HFOV 85°) | ✅ 2026-11-16 |
 | Alimentatore da banco 30 V / 5 A | impostare **6,0 V**, limite **3 A** |
 | PC: Windows, Python 3.14 (per il progetto si usa **3.12** via pyenv), GPU AMD | ok |
 | Config prestazioni (240 MHz, -O2, QIO@80 MHz, flash 16 MB, cache doppie, tick 1000 Hz) | ✅ via `sdkconfig.defaults` |

@@ -33,7 +33,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Head tracking — lato PC")
     parser.add_argument("--port", default=None, help="COM dell'ESP32 (es. COM7); senza = solo video")
     parser.add_argument("--camera", type=int, default=0, help="indice webcam (default 0)")
-    parser.add_argument("--width", type=int, default=640)
+    parser.add_argument("--width", type=int, default=640,
+                        help="larghezza frame; coppie valide della camera: "
+                             "640x480, 1280x720, 1920x1080, 2560x1440, 3840x2160")
+    parser.add_argument("--height", type=int, default=480, help="altezza frame (default 480)")
     args = parser.parse_args()
 
     if not MODEL.exists():
@@ -52,7 +55,10 @@ def main() -> None:
         ))
 
     cap = cv2.VideoCapture(args.camera)
+    # MJPG esplicito: con questa camera MJPG fa 60 fps dove YUY2 ne fa 30
+    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, args.width)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, args.height)
     if not cap.isOpened():
         print(f"webcam {args.camera} non si apre: prova --camera 1")
         return
