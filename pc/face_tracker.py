@@ -69,6 +69,14 @@ def main() -> None:
         print(f"webcam {args.camera} non si apre: prova --camera 1")
         return
 
+    # formato REALMENTE negoziato (non quello richiesto): se non e' MJPG
+    # o la risoluzione e' scappata, e' da qui che si vede
+    fourcc = int(cap.get(cv2.CAP_PROP_FOURCC))
+    print(f"camera: {int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))}x"
+          f"{int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))} "
+          f"{''.join(chr((fourcc >> (8 * i)) & 0xFF) for i in range(4))} "
+          f"@ {cap.get(cv2.CAP_PROP_FPS):.0f} fps richiesti")
+
     last_send = 0.0
     frames = 0
     fps_t0 = time.time()
@@ -140,7 +148,7 @@ def main() -> None:
         cv2.putText(frame, f"{fps:.0f} fps  cam {ms_read:.0f}ms  det {ms_det:.0f}ms",
                     (10, h - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 0), 2)
 
-        cv2.imshow("head tracking — Q per uscire", frame)
+        cv2.imshow("head tracking - Q per uscire", frame)
         if cv2.waitKey(1) & 0xFF == ord("q"):
             break
 
