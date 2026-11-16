@@ -22,8 +22,12 @@
 //   S             stato su richiesta        -> "S <pan> <tilt>"
 // Dal loop, solo al cambio di stato: "S <pan> <tilt> TRK|HOLD".
 //
-// Loop a 50 Hz: dx,dy freschi -> bersaglio = 90 + segno·errore·corsa (clampati);
-// tick() smorza a 50 gradi/s. PC muto oltre kSilenceMs -> HOLD.
+// Loop a 50 Hz, legge INCREMENTALE (la camera e' montata SULLA TESTA):
+// ogni tick il bersaglio avanza dalla posizione attuale di un passo
+// proporzionale all'errore nell'immagine, finche' lo scarto si annulla.
+// La legge assoluta "90 + errore*range" convergeva a meta' strada tra il
+// centro elettrico e la faccia: errore di regime sistematico.
+// tick() smorza il moto (slew). PC muto oltre kSilenceMs -> HOLD.
 // Se un asse gira al contrario: cambia kPanSign / kTiltSign.
 // Accensione: flash -> 6,0 V / 3 A a uscita spenta -> accendere.
 
@@ -41,11 +45,10 @@ static constexpr uint8_t kTiltChannel = 15;  // CH15 = servo della FOTOCAMERA (i
 // = loop divergente: la testa scappa e si pianta sull'estremo (visto 2026-11-16).
 static constexpr int kPanSign = -1;
 static constexpr int kTiltSign = -1;
-static constexpr int kPanHalfRange = 70;     // corsa dell'inseguimento (gradi dal
-static constexpr int kTiltHalfRange = 40;    // centro): margine di sicurezza mio —
-                                             // allargala dopo aver misurato i limiti
-                                             // veri della meccanica
-static constexpr float kGain = 1.0f;         // 1.0: errore pieno = corsa piena
+static constexpr int kPanStep = 70;          // passo massimo per tick (gradi),
+static constexpr int kTiltStep = 40;         // proporzionale all'errore: lo slew
+                                             // lo limita comunque a ~1,8 gradi
+static constexpr float kGain = 1.0f;
 
 static constexpr int kSilenceMs = 500;       // oltre: HOLD
 static constexpr int kPeriodMs = 20;         // 50 Hz
@@ -147,10 +150,11 @@ static void control_task(void *)
             if (dx < -1.0f) dx = -1.0f;
             if (dy > 1.0f) dy = 1.0f;
             if (dy < -1.0f) dy = -1.0f;
-            s_pan->set_target(90 + kPanSign * (int)(dx * kGain * kPanHalfRange));
-            s_tilt->set_target(90 + kTiltSign * (int)(dy * kGain * kTiltHalfRange));
+            // Legge incrementale: il bersaglio parte dalla posizione attuale.
+            s_pan->set_target(s_pan->position() + kPanSign * (int)(dx * kGain * kPanStep));
+            s_tilt->set_target(s_tilt->position() + kTiltSign * (int)(dy * kGain * kTiltStep));
         } else {
-            stato = "HOLD";              // nessuna novita': resta dov'e'
+            stato = "HOLD";              // nessuna novita': bersaglio invariato
         }
 
         s_pan->tick();
