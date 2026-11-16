@@ -1,4 +1,4 @@
-// servo.cpp — la catena: gradi -> microsecondi -> driver.
+// servo.cpp — la catena: gradi -> microsecondi -> driver, con lentezza controllata.
 
 #include "servo.hpp"
 
@@ -6,27 +6,57 @@ Servo::Servo(PCAController &driver, uint8_t channel, Calibration cal)
     : pca(driver),
       channel_(channel),
       cal_(cal),
-      position_(90)
+      position_(90),
+      target_(90),
+      slew_(1)
 {
 }
 
 esp_err_t Servo::center()
 {
     position_ = 90;
+    target_ = 90;
     return pca.set_pulse_us(channel_, cal_.center_us);
 }
 
 esp_err_t Servo::write(int degrees)
 {
+    position_ = clamp(degrees);
+    target_ = position_;
+    return pca.set_pulse_us(channel_, degrees_to_us(position_));
+}
+
+void Servo::set_target(int degrees)
+{
+    target_ = clamp(degrees);
+}
+
+// Un passo del movimento: mai più di slew_ gradi. Chi chiama tick() decide il
+// ritmo (50 Hz nel loop): la lentezza sta qui, il tempo sta fuori.
+void Servo::tick()
+{
+    if (position_ == target_) {
+        return;
+    }
+    int delta = target_ - position_;
+    if (delta > (int)slew_) {
+        delta = slew_;
+    } else if (delta < -(int)slew_) {
+        delta = -(int)slew_;
+    }
+    position_ += delta;
+    pca.set_pulse_us(channel_, degrees_to_us(position_));
+}
+
+int Servo::clamp(int degrees)
+{
     if (degrees < 0) {
-        degrees = 0;
+        return 0;
     }
     if (degrees > 180) {
-        degrees = 180;
+        return 180;
     }
-
-    position_ = degrees;
-    return pca.set_pulse_us(channel_, degrees_to_us(degrees));
+    return degrees;
 }
 
 uint16_t Servo::degrees_to_us(int degrees) const
