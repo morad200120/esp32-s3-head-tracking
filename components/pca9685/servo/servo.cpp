@@ -2,12 +2,14 @@
 // Il movimento vive in µs: passetti frazionari a ogni tick = moto continuo.
 
 #include "servo.hpp"
+#include <cmath>
 
 Servo::Servo(PCAController &driver, uint8_t channel, Calibration cal)
     : pca(driver),
       channel_(channel),
       cal_(cal),
       pos_us_(cal.center_us),
+      sent_us_(cal.center_us),
       target_us_(cal.center_us),
       slew_(4.0f)
 {
@@ -16,6 +18,7 @@ Servo::Servo(PCAController &driver, uint8_t channel, Calibration cal)
 esp_err_t Servo::center()
 {
     pos_us_ = cal_.center_us;
+    sent_us_ = pos_us_;
     target_us_ = cal_.center_us;
     return pca.set_pulse_us(channel_, cal_.center_us);
 }
@@ -24,6 +27,7 @@ esp_err_t Servo::write(int degrees)
 {
     target_us_ = degrees_to_us(clamp(degrees));
     pos_us_ = target_us_;
+    sent_us_ = pos_us_;
     return pca.set_pulse_us(channel_, target_us_);
 }
 
@@ -32,8 +36,10 @@ void Servo::set_target(int degrees)
     target_us_ = degrees_to_us(clamp(degrees));
 }
 
-// Un passo del moto: mai più di slew_ µs, e l'ultimo passo atterra esatto
-// (niente ping-pong attorno al bersaglio).
+// Un passo del moto: pos_us_ avanza di al massimo slew_ µs (fino, a ogni tick),
+// ma al servo si trasmette solo quando il passo accumulato supera la zona
+// morta (kMinStepUs) o quando si arriva a destino: moto continuo, niente
+// scatti da accumulo ne' ping-pong sul finale.
 void Servo::tick()
 {
     if (pos_us_ == (float)target_us_) {
@@ -50,7 +56,11 @@ void Servo::tick()
         (delta < 0.0f && pos_us_ < (float)target_us_)) {
         pos_us_ = target_us_;
     }
-    pca.set_pulse_us(channel_, (uint16_t)pos_us_);
+
+    if (fabsf(pos_us_ - sent_us_) >= kMinStepUs || pos_us_ == (float)target_us_) {
+        sent_us_ = pos_us_;
+        pca.set_pulse_us(channel_, (uint16_t)sent_us_);
+    }
 }
 
 int Servo::target() const

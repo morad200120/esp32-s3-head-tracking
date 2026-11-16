@@ -47,7 +47,12 @@ private:
     PCAController &pca;
     uint8_t channel_;
     Calibration cal_;
-    float pos_us_;        // posizione comandata attuale, µs (float: passi frazionari)
+    float pos_us_;        // posizione teorica attuale, µs (avanza fina a ogni tick)
+    float sent_us_;       // ultima davvero trasmessa al servo, µs
     uint16_t target_us_;  // dove sto andando, µs
     float slew_;
+
+    // Passo minimo trasmesso: sotto i ~10 µs l'MG996R non sente (deadband),
+    // accumula e scatta. Avanzo fino, trasmetto a gruppetti sopra soglia.
+    static constexpr float kMinStepUs = 10.0f;
 };

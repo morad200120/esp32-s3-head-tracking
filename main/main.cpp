@@ -37,8 +37,10 @@ static constexpr uint8_t kTiltChannel = 0;
 
 static constexpr int kPanSign = +1;          // -1 se il pan gira al contrario
 static constexpr int kTiltSign = +1;
-static constexpr int kPanHalfRange = 60;     // corsa usata dall'inseguimento (gradi)
-static constexpr int kTiltHalfRange = 30;
+static constexpr int kPanHalfRange = 70;     // corsa dell'inseguimento (gradi dal
+static constexpr int kTiltHalfRange = 40;    // centro): margine di sicurezza mio —
+                                             // allargala dopo aver misurato i limiti
+                                             // veri della meccanica
 static constexpr float kGain = 1.0f;         // 1.0: errore pieno = corsa piena
 
 static constexpr int kSilenceMs = 500;       // oltre: HOLD
