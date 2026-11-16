@@ -193,7 +193,9 @@ def main() -> None:
         if ser:
             while ser.in_waiting:
                 line = ser.readline().decode(errors="ignore").strip()
-                if line.startswith(("E", "S")):
+                # "X" = diagnostica 1 Hz del firmware: senza, con la COM occupata
+                # dal Python non c'e' modo di vederla
+                if line.startswith(("E", "S", "X")):
                     print(line)
 
         frames += 1
