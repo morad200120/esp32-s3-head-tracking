@@ -28,7 +28,7 @@ lentamente. Nessun graffio meccanico, nessun reset dell'ESP32, nessun scatto vio
 | Cosa | Stato |
 |---|---|
 | Meccanica pan-tilt stampata 3D (base 120 mm, cuscinetto 6805Z, staffa) | **montata** |
-| 2× servo MG996R (pan + tilt) | **montati e respiranti** — pan = CH0, tilt = CH15 (confermato) |
+| 2× servo MG996R (pan + tilt) | **montati e respiranti** — pan = CH15, tilt = CH0 (canali accertati 2026-11-12) |
 | Scheda ESP32-S3: **DevKit classica** (console su UART) | in uso — T2 verificata su questa |
 | ~~DevKitC originaria~~ (USB nativa morta, brownout, flash non deterministica) | ❌ rottamata 2026-10-31 |
 | goouuu ESP32-S3-CAM di riserva (camera OV2640 a bordo) | 💤 accantonata — opzione camera per T4 |
