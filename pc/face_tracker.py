@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """Face tracker lato PC — T4+T5 del progetto head tracking.
 
-Vede la faccia con la webcam (MediaPipe Tasks API, modello BlazeFace corto
-raggio), misura lo scarto normalizzato dx, dy in [-1, 1] rispetto al centro
+Vede la faccia con la webcam (YuNet di OpenCV, cv2.FaceDetectorYN), misura
+lo scarto normalizzato dx, dy in [-1, 1] del NASO rispetto al centro
 dell'immagine, e lo manda all'ESP32 sulla seriale come righe "D <dx> <dy>".
-L'ESP risponde con echi "E ..." e righe di stato "S ...", stampate qui.
+L'ESP non risponde ai "D"; stampa righe di stato "S ..." e diagnostica
+"X ..." a 1 Hz, che questo script mostra.
 
 Il PC NON decide gli angoli: misura soltanto (architettura del progetto).
 
 Uso:
     python face_tracker.py                  # solo video: prova T4 senza ESP32
     python face_tracker.py --port COM7      # completo: invia anche all'ESP32
-    python face_tracker.py --camera 1       # scegli la webcam (default 0)
+    python face_tracker.py --camera 0       # scegli la webcam (default 1 = IMX678)
+    python face_tracker.py --log g.csv      # registra per analizza_log.py
 Chiudi il monitor ESP-IDF prima di usare --port (la COM non si condivide).
 """
 
@@ -21,26 +23,34 @@ from pathlib import Path
 
 import cv2
 import serial
-import mediapipe as mp
-from mediapipe.tasks import python as mp_python
-from mediapipe.tasks.python import vision as mp_vision
+from types import SimpleNamespace
 
-SEND_HZ = 50          # ritmo dell'invio all'ESP32: = ritmo del loop di controllo
-                      # (meno ritardo possibile: il ritardo causa l'overshoot)
+SEND_HZ = 120         # tetto all'invio: sopra i 60 fps della camera = si invia a OGNI
+                      # frame (prima 50: con frame ogni 16.7 ms il filtro a 20 ms ne
+                      # scartava uno su tre, comandi a 33 ms e movimento a scatti)
 RUOTA_180 = True      # camera montata a testa in giu': l'immagine si raddrutta
                       # PRIMA del rilevamento, cosi' video e dx/dy restano coerenti
-MIN_CONF = 0.7        # sotto questa fiducia il rilevamento non conta (0.6 lasciava
-                      # passare falsi positivi: pugni, oggetti tondeggianti)
-MIN_FACE_H = 0.06     # frazione minima di ALTEZZA frame per una faccia credibile:
-                      # una faccia da scrivania la supera, un pugno lontano no
+MIN_CONF = 0.5        # fiducia minima YuNet. Misurato su frame veri: a 0.5 e 0.7
+                      # trova la faccia fino a ~7% di altezza frame; piu' basso
+                      # = piu' falsi positivi
+MIN_FACE_H = 0.04     # frazione minima di ALTEZZA frame per una faccia credibile
+                      # (~19 px su 480): YuNet la trova ancora ~2 volte su 3
 SMOOTH = 0.5          # EMA sullo scarto: piu' basso = meno ritardo = meno overshoot
-DEADBAND = 0.06       # scarti sotto questa soglia = 0 (il firmware ha la sua, 0.05)
+DEADBAND = 0.0        # la zona morta morbida sta SOLO nel firmware (kDeadband): due
+                      # soglie in serie si sommavano e lasciavano ~2.5 gradi di errore
 LEAD_S = 0.06         # secondi di anticipo: l'errore misurato e' in ritardo
                       # (camera+rilevamento+seriale+servo; ~50-100 ms e' una STIMA,
                       # non misurata), si comanda dove il naso SARA'.
                       # Alzare se sfora ancora, abbassare se vibra.
-NOSE_INDEX = 2        # nei 6 keypoint di FaceDetector, il naso e' l'indice 2
-MODEL = Path(__file__).resolve().parent / "blaze_face_short_range.tflite"
+FPS_MIN = 55          # sotto questo la finestra avvisa (la camera da' 60)
+LUM_MIN = 25          # luminosita' media 0-255 sotto cui la finestra avvisa
+# YuNet (OpenCV, 227 KB). Sostituisce BlazeFace "short range", che con la camera
+# a 640x480 perde la faccia sotto ~12% di altezza frame (~60 px): misurato,
+# YuNet arriva al ~5%. Costa ~6 ms a frame invece di ~2.
+MODEL = Path(__file__).resolve().parent / "face_detection_yunet_2023mar.onnx"
+# Colonne di una riga YuNet: x, y, w, h, (5 punti x,y: occhi, NASO, bocca), score.
+# Il naso e' alle colonne 8-9 e la fiducia alla 14.
+
 
 
 def main() -> None:
@@ -75,12 +85,9 @@ def main() -> None:
             print("Causa tipica: il monitor ESP-IDF e' ancora aperto su quella porta.")
             print("Continuo in modalita' VIDEO-ONLY (nessun invio all'ESP32).")
 
-    detector = mp_vision.FaceDetector.create_from_options(
-        mp_vision.FaceDetectorOptions(
-            base_options=mp_python.BaseOptions(model_asset_path=str(MODEL)),
-            min_detection_confidence=MIN_CONF,
-            running_mode=mp_vision.RunningMode.VIDEO,
-        ))
+    # Dimensione frame fissata a quella negoziata dalla camera dopo l'apertura:
+    # YuNet vuole la dimensione d'ingresso dichiarata in anticipo.
+    detector = None
 
     # MSMF + MJPG + richiesta esplicita FPS 60: la combinazione misurata a
     # ~59 fps con la IMX678 (sonda camera_probe.py). SENZA il set FPS 60,
@@ -103,6 +110,7 @@ def main() -> None:
           f"@ {cap.get(cv2.CAP_PROP_FPS):.0f} fps richiesti")
 
     last_send = 0.0
+    rx_buf = b""          # byte ricevuti dall'ESP32 non ancora chiusi da '\n'
     last_log = 0.0
     last_nose = None     # ultimo naso visto (px): da' continuita' al tracciamento
     smooth_dx = 0.0
@@ -111,11 +119,14 @@ def main() -> None:
     prev_sx = 0.0
     prev_sy = 0.0
     frames = 0
+    distinct = 0          # frame diversi dal precedente (vedi miniatura nel ciclo)
+    prev_thumb = None
+    fps_real = 0.0
     fps_t0 = time.time()
     fps = 0.0
+    lum = 255.0       # finche' non c'e' la prima misura non si avvisa
     ms_read = 0.0     # strumentazione: ms di lettura frame e di rilevamento,
     ms_det = 0.0      # per capire chi tiene basso il fps
-    ts_ms = 0         # timestamp crescente per la modalità VIDEO
 
     while True:
         t0 = time.perf_counter()
@@ -130,14 +141,29 @@ def main() -> None:
                                                          # rilevamento: dx e dy
                                                          # restano coerenti col video
 
-        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         t1 = time.perf_counter()
-        ts_ms += 1
-        result = detector.detect_for_video(
-            mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts_ms)
+        h, w = frame.shape[:2]
+        # Frame distinto dal precedente? Miniatura 64x48 presa PRIMA di disegnare
+        # sul frame: se la camera ripete lo stesso frame, le letture/s mentono.
+        thumb = cv2.resize(frame, (64, 48), interpolation=cv2.INTER_AREA)
+        if prev_thumb is None or not (thumb == prev_thumb).all():
+            distinct += 1
+        prev_thumb = thumb
+        if detector is None:
+            detector = cv2.FaceDetectorYN.create(str(MODEL), "", (w, h), MIN_CONF, 0.3, 5000)
+        _, faces = detector.detect(frame)
+        # Forma comune che usa il resto del ciclo: box, naso in pixel, fiducia
+        detections = []
+        for r in (faces if faces is not None else []):
+            box = SimpleNamespace(origin_x=int(r[0]), origin_y=int(r[1]),
+                                  width=int(r[2]), height=int(r[3]))
+            detections.append(SimpleNamespace(
+                bounding_box=box,
+                nose=(float(r[8]), float(r[9])),
+                score=float(r[14])))
+        result = SimpleNamespace(detections=detections)
         ms_det = (time.perf_counter() - t1) * 1000.0
 
-        h, w = frame.shape[:2]
         cv2.line(frame, (w // 2, 0), (w // 2, h), (90, 90, 90), 1)
         cv2.line(frame, (0, h // 2), (w, h // 2), (90, 90, 90), 1)
 
@@ -150,13 +176,7 @@ def main() -> None:
                 bb = d.bounding_box
                 if bb.height < MIN_FACE_H * h:
                     continue          # filtro anti-falsi-positivi (pugni lontani)
-                if d.keypoints and len(d.keypoints) > NOSE_INDEX:
-                    kp = d.keypoints[NOSE_INDEX]           # la punta del naso
-                    nx = kp.x * w if kp.x <= 2.0 else kp.x
-                    ny = kp.y * h if kp.y <= 2.0 else kp.y
-                else:
-                    nx = bb.origin_x + bb.width / 2.0
-                    ny = bb.origin_y + bb.height / 2.0
+                nx, ny = d.nose       # punta del naso, gia' in pixel
                 cand.append((nx, ny, bb, d))
 
             if not cand:
@@ -171,7 +191,7 @@ def main() -> None:
                     nx, ny, bb, det = max(
                         cand, key=lambda c: c[2].width * c[2].height)
                 last_nose = (nx, ny)
-                score = det.categories[0].score if det.categories else 0.0
+                score = det.score
 
                 # Scarto dal NASO (non dal centro del box: il box pulsa, il naso no)
                 dx_raw = 2.0 * nx / w - 1.0        # -1..1, >0 = naso a destra
@@ -193,8 +213,8 @@ def main() -> None:
                 prev_t, prev_sx, prev_sy = t_now, smooth_dx, smooth_dy
                 lead_dx = max(-1.0, min(1.0, smooth_dx + LEAD_S * vx))
                 lead_dy = max(-1.0, min(1.0, smooth_dy + LEAD_S * vy))
-                dx = 0.0 if abs(lead_dx) < DEADBAND else lead_dx
-                dy = 0.0 if abs(lead_dy) < DEADBAND else lead_dy
+                dx = lead_dx if abs(lead_dx) > DEADBAND else 0.0
+                dy = lead_dy if abs(lead_dy) > DEADBAND else 0.0
 
                 if log_f:
                     log_f.write(f"{t_now - t_start:.4f},1,{dx_raw:.4f},{dy_raw:.4f},"
@@ -226,26 +246,48 @@ def main() -> None:
             cv2.putText(frame, "no face", (10, 30),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
 
-        # echi e stato dall'ESP32: li dreniamo e stampiamo
+        # echi e stato dall'ESP32: lettura NON bloccante. readline() con timeout
+        # 10 ms aspettava un '\n' che il prompt "head> " (senza newline) non manda
+        # mai: misurato 4.2 ms a ciclo con picchi di 23 ms = invio a scatti.
+        # Si legge solo cio' che c'e' e si spezza per righe tenendo il resto.
         if ser:
-            while ser.in_waiting:
-                line = ser.readline().decode(errors="ignore").strip()
-                # "X" = diagnostica 1 Hz del firmware: senza, con la COM occupata
-                # dal Python non c'e' modo di vederla
-                if line.startswith(("E", "S", "X")):
-                    print(line)
+            n = ser.in_waiting
+            if n:
+                rx_buf += ser.read(n)
+                *righe, rx_buf = rx_buf.split(b"\n")
+                for raw in righe:
+                    line = raw.decode(errors="ignore").strip()
+                    # "X" = diagnostica 1 Hz del firmware: senza, con la COM occupata
+                    # dal Python non c'e' modo di vederla
+                    if line.startswith(("E", "S", "X")):
+                        print(line)
+                rx_buf = rx_buf[-512:]     # un frammento senza newline non cresce all'infinito
 
         frames += 1
         now = time.time()
         if now - fps_t0 >= 1.0:
             fps = frames / (now - fps_t0)
+            fps_real = distinct / (now - fps_t0)
             frames = 0
+            distinct = 0
             fps_t0 = now
-        cv2.putText(frame, f"{fps:.0f} fps  cam {ms_read:.0f}ms  det {ms_det:.0f}ms",
+            lum = float(frame.mean())      # 1 volta al secondo: costo trascurabile
+        cv2.putText(frame, f"{fps:.0f} fps ({fps_real:.0f} distinti)  cam {ms_read:.0f}ms  det {ms_det:.0f}ms",
                     (10, h - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 0), 2)
+        # Avvisi in finestra: con esposizione fissa gli fps dipendono dalla luce
+        # e dal carico del PC, non dalla camera. Meglio vederlo che indovinarlo.
+        # Si guardano i frame DISTINTI: la camera puo' consegnare 60 letture/s
+        # ripetendo lo stesso frame (misurato con esposizione lunga).
+        if fps_real and fps_real < FPS_MIN:
+            cv2.putText(frame, f"FPS BASSI ({fps_real:.0f} distinti): luce, carico PC o camera", (10, h - 40),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
+        if lum < LUM_MIN:
+            cv2.putText(frame, f"TROPPO SCURO (lum {lum:.0f}): serve piu' luce", (10, h - 68),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 165, 255), 2)
 
         cv2.imshow("head tracking - Q per uscire", frame)
-        if cv2.waitKey(1) & 0xFF == ord("q"):
+        # pollKey non attende: waitKey(1) occupava ~6 ms a ciclo (misurato)
+        if cv2.pollKey() & 0xFF == ord("q"):
             break
 
     cap.release()
