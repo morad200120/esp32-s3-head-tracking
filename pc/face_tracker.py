@@ -10,7 +10,7 @@ Uso:
     python face_tracker.py                  # solo video, senza ESP32
     python face_tracker.py --port COM7      # completo: invia all'ESP32
     python face_tracker.py --camera 0       # scegli la webcam
-    python face_tracker.py --log g.csv      # registra per analizza_calci.py
+    python face_tracker.py --log g.csv      # registra per tools/analizza_calci.py
 
 Tasti: Q esci · X/Y calcio di prova · TAB scorri le facce · CLIC seleziona.
 Chiudi il monitor ESP-IDF prima di usare --port (la COM non si condivide).

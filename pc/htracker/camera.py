@@ -1,6 +1,6 @@
 """camera.py — apertura della webcam e misura vera degli fps.
 
-La combinazione giusta per la IMX678 e' stata MISURATA con camera_probe.py:
+La combinazione giusta per la IMX678 e' stata MISURATA con tools/camera_probe.py:
 MSMF + MJPG + richiesta esplicita di 60 fps = 59 reali. Senza la richiesta
 di FPS Windows neogzia 30; DSHOW non apre questa camera per indice.
 """

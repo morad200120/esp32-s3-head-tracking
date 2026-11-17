@@ -110,39 +110,31 @@ Il resto del patto, invariato:
   **italiano**, solo dove spiegano il perché (trappole, contratti, unità) — mai narrativa
   dell'ovvio.
 
-## 7. Stato del codice (2026-10-24)
+## 7. Stato del codice (2026-11-18 — refactor finale)
 
-- `main/main.cpp` — **il respiro di T2** (verificato su scheda 2026-11-11): init + begin + log,
-  partenza dal centro, CH0 che oscilla piano 1400↔1600 µs. In testa il piano di tappa.
-  Nota storica: il codice dello scan I2C di T1 non fu mai committato e si è perso — lezione
-  «commit piccoli e frequenti», ormai in pratica (vedi diario).
-- `components/pca9685/` — **la libreria costruita attorno al chip**, in due strati:
-  `controller/` — driver completo: classe `PCAController` con `init()`
-  (bus I2C + device 0x40 a 100 kHz), `begin()` (SLEEP → prescaler 121 → RESTART, PWM a
-  50 Hz) e `set_pulse_us(canale, µs)` (count = µs×4096÷20000, transazione da 5 byte).
-  La classe `Servo` di T3 nasce nella sottocartella `servo/`, come facciata sopra il
-  driver. CMakeLists unico alla radice della componente.
-- Strumenti diagnostici preservati in history: REPL di calibrazione (`29b4fb0`, da
-  riadattare alla console UART) e scan I2C multi-pin (`4535bbb`).
-- `sdkconfig.defaults` — le impostazioni prestazionali vivono QUI (modifiche a mano al
-  `sdkconfig` vengono respinte da kconfig); backup del vecchio in `sdkconfig.pre-maxperf.bak`
-  (presente su disco, ignorato da git).
-- `docs/` — `progetto.md` (questo documento), `diario.md` e `diagrammi/` con le tre schematiche in **D2**
-  (sorgenti `.d2` + `.svg` renderizzate con il layout TALA): **`architettura`** (flusso PC→ESP32→servi con portate),
-  **`collegamenti`** (cablaggio completo: I2C, alimentazione, condensatore, GND comune,
-  servi alimentati dai connettori della board — assorbe lo storico schema
-  `collegamenti_mg996r_pca9685`, più in repo) e **`firmware-stack`** (i livelli interni
-  del firmware: chi possiede cosa, handle in prestito vs privati).
-- Ricrea/aggiorna le schematiche editando i `.d2` in `diagrammi/` e renderizzandoli con
-  `& "C:\Program Files\d2\d2.exe" --layout=tala <file>.d2 <file>.svg` (D2 v0.9.0 installato
-  via winget il 2026-10-25, TALA incluso). I `.d2` sono l'unica fonte: le versioni Mermaid
-  (`.mmd`) sono state scartate il 2026-10-25 (layout illeggibile, scelta dell'utente), così
-  come le copie sperimentali Eraser/VectorCraft. Note tecniche d2 v0.9.0: i block string
-  `|md` sono rotti — usare etichette tra virgolette con `\n`; i riferimenti agli archi verso
-  nodi dentro contenitori richiedono il percorso completo (`pc.err`, non `err`); nelle
-  `sql_table` la fascia titolo usa `fill`+`font-color`, le righe usano lo `stroke` come sfondo
-  (metterlo tenue per il testo scuro); i glifi ∈/⬜/❌ mancano nel font integrato.
-- **Tappa 3, consegna attiva**: primo gesto = il **call-site** — in `main.cpp`, in commenti
-  italiani, il "come vorrei usare" la classe `Servo` (costruzione con driver+canale,
-  calibrazione, `write`). La classe nasce per adempiere quel desiderio; poi: calibrazione
-  reale (tool REPL riadattato a UART), soft limit, slew limiter, persistenza in NVS.
+Sistema completo: la testa trova, segue e ricentra la faccia; se la perde, la cerca.
+Layout definitivo (vedi README.md per la mappa completa):
+
+- `main/` — **composition root**: `main.cpp` (calibrazioni, canali, slew, wiring),
+  `tracker.hpp/.cpp` (**HeadTracker**: legge incrementale con guadagno adattivo
+  tappato a ~235°/s, zona morta con isteresi per asse, macchina TRK/HOLD/SEARCH),
+  `console.hpp/.cpp` (REPL su UART, comandi D/C/S).
+- `components/pca9685/` — la libreria del chip, in due strati: `controller/`
+  (`PCAController`: bus I2C 0x40@100 kHz, prescaler 121 = 50 Hz, impulsi a 5 byte)
+  e `servo/` (`Servo`: calibrazione a due tratti, gradi→µs, slew in µs con passo
+  minimo 10 µs sopra la deadband dell'MG996R).
+- `pc/` — percezione: `face_tracker.py` (entry) + package `htracker/`
+  (`config.py` con TUTTE le tarature commentate, `camera`, `vision` YuNet,
+  `filtering` mediana+1-euro, `serial_link`, `hud`) + `tools/` (analizza_calci,
+  camera_probe, analizza_log, reset_camera) + modello `face_detection_yunet.onnx`.
+- `meccanica/` — CAD SolidCraft, STEP di riferimento, piatti Bambu, collegamenti
+  ai modelli. `sdkconfig.defaults` — prestazioni + console UART.
+- Calibrazioni **misurate al banco**: pan 550/1500/2450, tilt 1000/1500/2000 µs
+  (ronzio a 500/2500 su entrambi, centri confermati). Canali: pan = CH0 (base),
+  tilt = CH15 (staffa fotocamera).
+- Archivio vivo in git history: REPL di calibrazione `29b4fb0`, scan multi-pin
+  `4535bbb`, probe caccia al centro `b5fe8bf`.
+- Rimane (T8): NVS per persistere le calibrazioni, WiFi opzionale, e il gradino
+  hardware vero — servi digitali — quando il budget lo permetterà.
+- Diagrammi: come prima, sorgenti `.d2` in `docs/diagrammi/` renderizzati con
+  `& "C:\Program Files\d2\d2.exe" --layout=tala <file>.d2 <file>.svg` (D2 0.9.0).
