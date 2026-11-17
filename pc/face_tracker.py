@@ -42,6 +42,11 @@ MIN_CONF = 0.5        # fiducia minima YuNet. Misurato su frame veri: a 0.5 e 0.
                       # = piu' falsi positivi
 MIN_FACE_H = 0.04     # frazione minima di ALTEZZA frame per una faccia credibile
                       # (~19 px su 480): YuNet la trova ancora ~2 volte su 3
+ACQ_FRAMES = 4        # frame CONSECUTIVI per acquisire il bersaglio: i fantasmi
+                      # di YuNet (pattern della stanza durante lo sweep) durano
+                      # un istante, una faccia vera resta inquadra
+ACQ_CONF = 0.7        # isteresi di fiducia: per ACQUISIRE serve piu' che per
+ACQ_FACE_H = 0.07     # MANTENERE — e anche una faccia piu' grande (~34 px)
 LEAD_S = 0.06         # ANTICIPO, SOLO per il centraggio fine (vedi LEAD_ZONE):
                       # a errore grande estrapolare la velocita' significa
                       # ordinare di arrivare OLTRE il bersaglio -> sorpasso e
@@ -139,6 +144,7 @@ def main() -> None:
     prev_sy = 0.0
     hist_x = deque(maxlen=MEDIAN_N)   # ultime misure GREZZE per la mediana
     hist_y = deque(maxlen=MEDIAN_N)
+    seen_frames = 0                   # frame consecutivi con faccia (acquisizione)
     frames = 0
     distinct = 0          # frame diversi dal precedente (vedi miniatura nel ciclo)
     prev_thumb = None
@@ -189,20 +195,22 @@ def main() -> None:
         cv2.line(frame, (0, h // 2), (w, h // 2), (90, 90, 90), 1)
 
         if result.detections:
-            # Continuita' prima di tutto: se c'e' un naso tracciato, resta sulla
-            # detection piu' vicina ad esso (uccide i salti verso falsi positivi
-            # appariscenti); altrimenti parte dalla faccia piu' grande.
+            # Cancelli DINAMICI: per acquisire il bersaglio servono piu' fiducia
+            # e piu' faccia che per mantenerlo (isteresi di rilevamento).
+            min_h = ACQ_FACE_H if last_nose is None else MIN_FACE_H
+            min_conf = ACQ_CONF if last_nose is None else MIN_CONF
             cand = []
             for d in result.detections:
                 bb = d.bounding_box
-                if bb.height < MIN_FACE_H * h:
-                    continue          # filtro anti-falsi-positivi (pugni lontani)
+                if bb.height < min_h * h or d.score < min_conf:
+                    continue
                 nx, ny = d.nose       # punta del naso, gia' in pixel
                 cand.append((nx, ny, bb, d))
 
             if not cand:
-                cv2.putText(frame, "solo box piccoli: scartati", (10, 60),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 200, 255), 2)
+                seen_frames = 0
+                cv2.putText(frame, "no face", (10, 30),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
             else:
                 if last_nose is not None:
                     nx, ny, bb, det = min(
@@ -211,6 +219,23 @@ def main() -> None:
                 else:
                     nx, ny, bb, det = max(
                         cand, key=lambda c: c[2].width * c[2].height)
+
+                # ACQUISIZIONE: senza un naso gia' tracciato, il bersaglio va
+                # confermato per ACQ_FRAMES frame consecutivi. I fantasmi di
+                # YuNet non sopravvivono; la faccia vera passa in ~70 ms.
+                if last_nose is None:
+                    seen_frames += 1
+                    if seen_frames < ACQ_FRAMES:
+                        cv2.rectangle(frame, (bb.origin_x, bb.origin_y),
+                                      (bb.origin_x + bb.width, bb.origin_y + bb.height),
+                                      (0, 200, 255), 1)
+                        cv2.putText(frame, f"verifica {seen_frames}/{ACQ_FRAMES}",
+                                    (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7,
+                                    (0, 200, 255), 2)
+                        cv2.imshow("head tracking - Q per uscire", frame)
+                        if cv2.pollKey() & 0xFF == ord("q"):
+                            break
+                        continue
                 last_nose = (nx, ny)
                 score = det.score
 
@@ -311,6 +336,7 @@ def main() -> None:
                     ser.flush()  # forza l'invio immediato
         else:
             last_nose = None
+            seen_frames = 0   # fantasma interrotto: la prova ricomincia
             prev_t = None     # alla riacquisizione niente derivata sporca
             hist_x.clear()    # e nemmeno mediana/filtro con storia vecchia
             hist_y.clear()
