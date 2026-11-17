@@ -13,7 +13,8 @@ from . import config
 
 
 def open_camera(index: int, width: int, height: int) -> cv2.VideoCapture:
-    """Apre la camera e stampa il formato REALMENTE negoziato."""
+    """Apre la camera, rimette l'esposizione AUTOMATICA e stampa il formato
+    REALLY negoziato."""
     cap = cv2.VideoCapture(index, cv2.CAP_MSMF)
     cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
@@ -21,11 +22,24 @@ def open_camera(index: int, width: int, height: int) -> cv2.VideoCapture:
     cap.set(cv2.CAP_PROP_FPS, 60)
     if not cap.isOpened():
         raise RuntimeError(f"webcam {index} non si apre: prova un altro --camera")
+
+    ok, frame = cap.read()
+    if not ok or frame is None:
+        cap.release()
+        raise RuntimeError(
+            "la camera non consegra frame: e' gia' in uso da un'altra app "
+            "(un tracker aperto? OBS?). Chiudila e rilancia.")
+
+    # La camera UVC RICORDA l'esposizione manuale nel firmware (trappola
+    # scoprata il 2026-11-18: immagine bruciata, 29 fps, fantasmi sul
+    # soffitto). A ogni apertura si ribadisce: automatica.
+    cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, 3.0)   # 3 = automatica
+
     fourcc = int(cap.get(cv2.CAP_PROP_FOURCC))
     nome = "".join(chr((fourcc >> (8 * i)) & 0xFF) for i in range(4))
     print(f"camera: {int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))}x"
           f"{int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))} {nome} "
-          f"@ {cap.get(cv2.CAP_PROP_FPS):.0f} fps richiesti")
+          f"@ {cap.get(cv2.CAP_PROP_FPS):.0f} fps richiesti, esposizione auto")
     return cap
 
 
