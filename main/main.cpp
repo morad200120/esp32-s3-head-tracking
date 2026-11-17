@@ -60,6 +60,7 @@ static bool s_fermo_tilt = false;
 // kSilenceMs nella stessa direzione. MODALITA' VELOCE: ridotto da 80 a 50 ms.
 static constexpr int kFreshMs = 50;
 static constexpr int kSilenceMs = 500;
+static constexpr int kSearchMs = 4000;    // oltre questo silenzio: SEARCH
 static constexpr int kPeriodMs = 20;
 
 static PCAController s_driver;
@@ -136,6 +137,8 @@ static void control_task(void *)
     const char *stato = "HOLD";
     const char *prev = "BOOT";
     int diag_div = 0;
+    float search_pos = 90.0f;            // SEARCH: posizione dello sweep
+    int8_t search_dir = 1;
 
     while (true) {
         if (s_centerCmd) {
@@ -217,8 +220,23 @@ static void control_task(void *)
 
             s_pan->set_target(s_cmd_pan);
             s_tilt->set_target(s_cmd_tilt);
+        } else if (s_lastMsg == 0
+                   || (now - s_lastMsg) > pdMS_TO_TICKS(kSearchMs)) {
+            // SEARCH (T7): nessuna faccia da troppo tempo (o mai vista): la
+            // testa cerca — sweep lento del pan tra 50 e 130 gradi, tilt al
+            // centro. Appena torna un dato fresco, sopra si rientra in TRK.
+            stato = "SEARCH";
+            search_pos += 0.4f * search_dir;      // ~20 gradi/s: curioso, non isterico
+            if (search_pos >= 130.0f) {
+                search_dir = -1;
+            } else if (search_pos <= 50.0f) {
+                search_dir = 1;
+            }
+            s_cmd_pan = search_pos;
+            s_pan->set_target((int)search_pos);
+            s_tilt->set_target(90);
         } else {
-            stato = "HOLD";
+            stato = "HOLD";              // pausa breve: resta dov'e'
             s_dx = 0.0f;
             s_dy = 0.0f;
         }
