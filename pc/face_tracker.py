@@ -25,17 +25,20 @@ import mediapipe as mp
 from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision as mp_vision
 
-SEND_HZ = 50          # ritmo dell'invio all'ESP32: 50 = il ritmo del suo loop
-                      # di controllo; piu' in la' il loop non ha bocca per di piu'
+SEND_HZ = 50          # ritmo dell'invio all'ESP32: = ritmo del loop di controllo
+                      # (meno ritardo possibile: il ritardo causa l'overshoot)
 RUOTA_180 = True      # camera montata a testa in giu': l'immagine si raddrutta
                       # PRIMA del rilevamento, cosi' video e dx/dy restano coerenti
 MIN_CONF = 0.7        # sotto questa fiducia il rilevamento non conta (0.6 lasciava
                       # passare falsi positivi: pugni, oggetti tondeggianti)
 MIN_FACE_H = 0.06     # frazione minima di ALTEZZA frame per una faccia credibile:
                       # una faccia da scrivania la supera, un pugno lontano no
-SMOOTH = 0.6          # EMA sullo scarto: 0.6 = 60% del valore vecchio (mata i
-                      # jitter di frame in frame, il costo e' un filo di ritardo)
-DEADBAND = 0.04       # scarti piu' piccoli di questo = 0: la testa non "caccia"
+SMOOTH = 0.5          # EMA sullo scarto: piu' basso = meno ritardo = meno overshoot
+DEADBAND = 0.06       # scarti sotto questa soglia = 0 (il firmware ha la sua, 0.05)
+LEAD_S = 0.06         # secondi di anticipo: l'errore misurato e' in ritardo
+                      # (camera+rilevamento+seriale+servo; ~50-100 ms e' una STIMA,
+                      # non misurata), si comanda dove il naso SARA'.
+                      # Alzare se sfora ancora, abbassare se vibra.
 NOSE_INDEX = 2        # nei 6 keypoint di FaceDetector, il naso e' l'indice 2
 MODEL = Path(__file__).resolve().parent / "blaze_face_short_range.tflite"
 
@@ -43,7 +46,7 @@ MODEL = Path(__file__).resolve().parent / "blaze_face_short_range.tflite"
 def main() -> None:
     parser = argparse.ArgumentParser(description="Head tracking — lato PC")
     parser.add_argument("--port", default=None, help="COM dell'ESP32 (es. COM7); senza = solo video")
-    parser.add_argument("--camera", type=int, default=0, help="indice webcam (default 0)")
+    parser.add_argument("--camera", type=int, default=1, help="indice webcam (default 1 = IMX678)")
     parser.add_argument("--width", type=int, default=640,
                         help="larghezza frame; coppie valide della camera: "
                              "640x480, 1280x720, 1920x1080, 2560x1440, 3840x2160")
@@ -96,6 +99,9 @@ def main() -> None:
     last_nose = None     # ultimo naso visto (px): da' continuita' al tracciamento
     smooth_dx = 0.0
     smooth_dy = 0.0
+    prev_t = None        # istante dell'ultima misura valida: serve a LEAD_S
+    prev_sx = 0.0
+    prev_sy = 0.0
     frames = 0
     fps_t0 = time.time()
     fps = 0.0
@@ -164,8 +170,23 @@ def main() -> None:
                 dy_raw = 2.0 * ny / h - 1.0
                 smooth_dx = SMOOTH * smooth_dx + (1.0 - SMOOTH) * dx_raw
                 smooth_dy = SMOOTH * smooth_dy + (1.0 - SMOOTH) * dy_raw
-                dx = 0.0 if abs(smooth_dx) < DEADBAND else smooth_dx
-                dy = 0.0 if abs(smooth_dy) < DEADBAND else smooth_dy
+
+                # Anticipo: velocita' dell'errore tra due misure consecutive.
+                # Se l'errore sta calando (la testa sta arrivando) il comando
+                # si riduce PRIMA di arrivare: e' cio' che evita lo sforamento.
+                # Dopo una pausa (> 0.2 s) la derivata non ha senso: si azzera.
+                t_now = time.perf_counter()
+                if prev_t is not None and 0.0 < t_now - prev_t < 0.2:
+                    dt = t_now - prev_t
+                    vx = (smooth_dx - prev_sx) / dt
+                    vy = (smooth_dy - prev_sy) / dt
+                else:
+                    vx = vy = 0.0
+                prev_t, prev_sx, prev_sy = t_now, smooth_dx, smooth_dy
+                lead_dx = max(-1.0, min(1.0, smooth_dx + LEAD_S * vx))
+                lead_dy = max(-1.0, min(1.0, smooth_dy + LEAD_S * vy))
+                dx = 0.0 if abs(lead_dx) < DEADBAND else lead_dx
+                dy = 0.0 if abs(lead_dy) < DEADBAND else lead_dy
 
                 cv2.rectangle(frame, (bb.origin_x, bb.origin_y),
                               (bb.origin_x + bb.width, bb.origin_y + bb.height),
@@ -184,8 +205,10 @@ def main() -> None:
                               f"h {bb.height}px)")
                     last_send = now
                     ser.write(f"D {dx:.3f} {dy:.3f}\n".encode())
+                    ser.flush()  # forza l'invio immediato
         else:
             last_nose = None
+            prev_t = None     # alla riacquisizione niente derivata sporca
             cv2.putText(frame, "no face", (10, 30),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
 
