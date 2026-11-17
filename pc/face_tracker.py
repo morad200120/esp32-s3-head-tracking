@@ -51,7 +51,15 @@ def main() -> None:
                         help="larghezza frame; coppie valide della camera: "
                              "640x480, 1280x720, 1920x1080, 2560x1440, 3840x2160")
     parser.add_argument("--height", type=int, default=480, help="altezza frame (default 480)")
+    parser.add_argument("--log", default=None, metavar="FILE.csv",
+                        help="registra per ogni frame t, errore grezzo, filtrato e inviato "
+                             "(per misurare overshoot e assestamento dopo un gradino)")
     args = parser.parse_args()
+
+    log_f = open(args.log, "w", encoding="utf-8") if args.log else None
+    if log_f:
+        log_f.write("t_s,face,raw_dx,raw_dy,sent_dx,sent_dy\n")
+    t_start = time.perf_counter()
 
     if not MODEL.exists():
         print(f"manca il modello {MODEL.name} accanto allo script")
@@ -188,6 +196,10 @@ def main() -> None:
                 dx = 0.0 if abs(lead_dx) < DEADBAND else lead_dx
                 dy = 0.0 if abs(lead_dy) < DEADBAND else lead_dy
 
+                if log_f:
+                    log_f.write(f"{t_now - t_start:.4f},1,{dx_raw:.4f},{dy_raw:.4f},"
+                                f"{dx:.4f},{dy:.4f}\n")
+
                 cv2.rectangle(frame, (bb.origin_x, bb.origin_y),
                               (bb.origin_x + bb.width, bb.origin_y + bb.height),
                               (0, 255, 0), 1)
@@ -209,6 +221,8 @@ def main() -> None:
         else:
             last_nose = None
             prev_t = None     # alla riacquisizione niente derivata sporca
+            if log_f:
+                log_f.write(f"{time.perf_counter() - t_start:.4f},0,,,,\n")
             cv2.putText(frame, "no face", (10, 30),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
 
@@ -238,6 +252,8 @@ def main() -> None:
     cv2.destroyAllWindows()
     if ser:
         ser.close()
+    if log_f:
+        log_f.close()
 
 
 if __name__ == "__main__":
