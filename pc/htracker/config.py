@@ -14,10 +14,6 @@ SEND_HZ = 120        # tetto all'invio: sopra i 60 fps della camera = si invia
 # --- camera e video ---
 ROTATE_180 = True    # camera montata a testa in giu': si raddrutta PRIMA del
                      # rilevamento, cosi' video e dx/dy restano coerenti
-DET_MAX_W = 1280     # il RILEVAMENTO lavora al massimo a questa larghezza: il
-                     # video si mostra a piena risoluzione (1080p), il naso si
-                     # misura sul downscale — per un errore normalizzato basta
-                     # e avanza, e il tracking resta quello tarato a 720p
 FPS_MIN = 55         # sotto (frame distinti) la finestra avvisa: la camera da' 60
 LUM_MIN = 25         # luminosita' media 0-255 sotto cui la finestra avvisa
 
