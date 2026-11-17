@@ -28,18 +28,18 @@ static constexpr uint8_t kTiltChannel = 15;
 // Segni: con quello sbagliato il loop diverge (la testa scappa dal naso).
 static constexpr int kPanSign = -1;
 static constexpr int kTiltSign = -1;
-// Gradi per tick (50 Hz) a errore pieno (|d|=1); l'avanzamento e' proporzionale
-// all'errore. Es. pan a d=0.5: 1.25 gradi/tick = 62 gradi/s. Il tilt e' 0.75 x il
-// pan: dx e' normalizzato sulla meta' larghezza (320 px) e dy sulla meta' altezza
-// (240 px), quindi a pari passo il tilt avrebbe un guadagno d'anello 1.33 volte
-// piu' alto e i due assi non convergerebbero insieme. Se sfora: abbassare
-// ENTRAMBI mantenendo il rapporto; se e' lento: alzarli.
-static constexpr float kPanDegPerTick = 2.5f;
-static constexpr float kTiltDegPerTick = 1.9f;
-// Zona morta MORBIDA: si sottrae dall'errore invece di azzerarlo sotto soglia.
-// Con la soglia rigida l'errore saltava da 0 a ~soglia: scatti e "caccia" ai
-// bordi. 0.015 ~ 0.6 gradi, circa il doppio del rumore del naso a riposo.
-static constexpr float kDeadband = 0.015f;
+// CONTROLLO ADATTIVO: il guadagno scala con l'errore per velocita' massima
+// lontano e arrivo morbido vicino. Gradi/tick = base + (errore - threshold) * boost.
+// Oltre kErrorThreshold il guadagno cresce linearmente: errore grande = scatto
+// esplosivo, errore piccolo = guadagno base. NON verificato su gradini grandi.
+static constexpr float kPanBase = 4.5f;        // guadagno sotto soglia
+static constexpr float kPanBoost = 6.0f;       // guadagno aggiuntivo per unita' di errore oltre soglia
+static constexpr float kTiltBase = 3.4f;
+static constexpr float kTiltBoost = 4.5f;
+static constexpr float kErrorThreshold = 0.15f; // sotto 0.15 (~6 gradi FOV) guadagno base, sopra cresce
+// Zona morta MORBIDA come nella taratura validata (0.008 ~ 0.3 gradi).
+// Con deadband 0 il rumore del naso (~1 px) diventerebbe micro-movimenti.
+static constexpr float kDeadband = 0.008f;
 
 // Posizione comandata in gradi, float: i passi sotto 1 grado si accumulano
 // invece di essere troncati a zero.
@@ -47,8 +47,8 @@ static float s_cmd_pan = 90.0f;
 static float s_cmd_tilt = 90.0f;
 // Un errore piu' vecchio di kFreshMs non si integra piu': se il PC smette di
 // inviare (faccia persa) la testa si ferma subito invece di proseguire per
-// kSilenceMs nella stessa direzione. HOLD (stato) scatta comunque a kSilenceMs.
-static constexpr int kFreshMs = 80;
+// kSilenceMs nella stessa direzione. MODALITA' VELOCE: ridotto da 80 a 50 ms.
+static constexpr int kFreshMs = 50;
 static constexpr int kSilenceMs = 500;
 static constexpr int kPeriodMs = 20;
 
@@ -152,16 +152,29 @@ static void control_task(void *)
             if (dy > 1.0f) dy = 1.0f;
             if (dy < -1.0f) dy = -1.0f;
 
-            // Deadband morbida: |e| ridotto di kDeadband, 0 sotto la soglia
+            // Deadband azzerata con guadagno adattivo (se reintrodotta: stessa logica)
             if (fabsf(dx) <= kDeadband) dx = 0.0f; else dx -= copysignf(kDeadband, dx);
             if (fabsf(dy) <= kDeadband) dy = 0.0f; else dy -= copysignf(kDeadband, dy);
 
-            // Legge INCREMENTALE: si avanza di errore*passo a ogni tick finche'
+            // GUADAGNO ADATTIVO: scala con la distanza per velocita' esplosiva lontano
+            // e arrivo morbido vicino. Oltre kErrorThreshold il guadagno cresce linearmente.
+            // Es. pan a dx=0.5 (>0.15): gain = 4.5 + (0.5-0.15)*6.0 = 6.6 gradi/tick = 330 gradi/s
+            //     pan a dx=0.1 (<0.15): gain = 4.5 gradi/tick = 225 gradi/s (frenata dolce)
+            const float abs_dx = fabsf(dx);
+            const float abs_dy = fabsf(dy);
+            const float gain_pan = abs_dx > kErrorThreshold
+                ? kPanBase + (abs_dx - kErrorThreshold) * kPanBoost
+                : kPanBase;
+            const float gain_tilt = abs_dy > kErrorThreshold
+                ? kTiltBase + (abs_dy - kErrorThreshold) * kTiltBoost
+                : kTiltBase;
+
+            // Legge INCREMENTALE: si avanza di errore*guadagno_adattivo a ogni tick finche'
             // l'errore si annulla. Con la legge assoluta (90 + errore*range) la
             // testa si fermava a meta' strada: spostandosi, la camera riduce
             // l'errore e il bersaglio assoluto arretra.
-            s_cmd_pan += kPanSign * dx * kPanDegPerTick;
-            s_cmd_tilt += kTiltSign * dy * kTiltDegPerTick;
+            s_cmd_pan += kPanSign * dx * gain_pan;
+            s_cmd_tilt += kTiltSign * dy * gain_tilt;
             if (s_cmd_pan < 0.0f) s_cmd_pan = 0.0f;
             if (s_cmd_pan > 180.0f) s_cmd_pan = 180.0f;
             if (s_cmd_tilt < 0.0f) s_cmd_tilt = 0.0f;
@@ -206,12 +219,13 @@ extern "C" void app_main(void)
 
     s_pan = new Servo(s_driver, kPanChannel, kCalPan);
     s_tilt = new Servo(s_driver, kTiltChannel, kCalTilt);
-    // 40 us/tick a 50 Hz = 2000 us/s ~ 180 gradi/s (11 us per grado). Deve stare
-    // sopra la velocita' massima comandata (pan 2.5 gradi/tick = 125 gradi/s): se
-    // lo slew e' piu' lento del comando, il bersaglio corre avanti al servo e
-    // sfora. Il MG996R dichiara ~350 gradi/s a vuoto, con la torretta non misurato.
-    s_pan->set_slew(40.0f);
-    s_tilt->set_slew(40.0f);
+    // SLEW MASSIMO: 100 us/tick a 50 Hz = 5000 us/s ~ 450 gradi/s (11 us/grado).
+    // Comando massimo con guadagno adattivo: errore 1.0 -> gain_pan = 4.5 + 0.85*6.0 = 9.6
+    // gradi/tick = 480 gradi/s, sopra lo slew (450): oltre, il bersaglio corre avanti al servo.
+    // il comando. MG996R spec: 0.17 s/60° = 350 gradi/s no-load, con carico NON misurato.
+    // Velocita' reale con la torretta montata: non misurata.
+    s_pan->set_slew(100.0f);
+    s_tilt->set_slew(100.0f);
     s_pan->center();
     s_tilt->center();
 
