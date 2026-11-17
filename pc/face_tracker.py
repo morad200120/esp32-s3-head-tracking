@@ -12,7 +12,10 @@ Uso:
     python face_tracker.py --camera 0       # scegli la webcam
     python face_tracker.py --log g.csv      # registra per tools/analizza_calci.py
 
-Tasti: Q esci · X/Y calcio di prova · TAB scorri le facce · CLIC seleziona.
+Tasti: Q esci · X/Y calcio di prova · TAB scorri le facce · CLIC seleziona ·
+F schermo intero.
+La qualita' del video dipende dalla RISOLUZIONE DI CATTURA (--width/--height,
+default 1280x720): la finestra la scala, non la migliora.
 Chiudi il monitor ESP-IDF prima di usare --port (la COM non si condivide).
 """
 
@@ -39,9 +42,10 @@ def parse_args() -> argparse.Namespace:
                         help="COM dell'ESP32 (es. COM7); senza = solo video")
     parser.add_argument("--camera", type=int, default=1,
                         help="indice webcam (default 1 = IMX678)")
-    parser.add_argument("--width", type=int, default=640,
-                        help="coppie valide: 640x480, 1280x720, 1920x1080...")
-    parser.add_argument("--height", type=int, default=480)
+    parser.add_argument("--width", type=int, default=1280,
+                        help="risoluzione di CATTURA (la finestra la scala): "
+                             "640x480, 1280x720 (default), 1920x1080, 2560x1440")
+    parser.add_argument("--height", type=int, default=720)
     parser.add_argument("--log", default=None, metavar="FILE.csv",
                         help="registra per analizza_calci.py")
     return parser.parse_args()
@@ -93,7 +97,8 @@ def main() -> None:
     stats = FrameStats()
 
     clicks: list[tuple[int, int]] = []   # clic pendenti dalla finestra
-    cv2.namedWindow(WINDOW)
+    fullscreen = False
+    cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)   # ridimensionabile: F = intero
     cv2.setMouseCallback(
         WINDOW, lambda e, x, y, f, p: clicks.append((x, y))
         if e == cv2.EVENT_LBUTTONDOWN else None)
@@ -203,6 +208,11 @@ def main() -> None:
         key = cv2.pollKey() & 0xFF
         if key == ord("q"):
             break
+        if key == ord("f"):                         # F: schermo intero
+            fullscreen = not fullscreen
+            cv2.setWindowProperty(WINDOW, cv2.WND_PROP_FULLSCREEN,
+                                  cv2.WINDOW_FULLSCREEN if fullscreen
+                                  else cv2.WINDOW_NORMAL)
         if key == 9 and cand:                       # TAB: scorri le facce
             nxt = pick_face(cand, last_nose, [], cycle=True)
             if nxt is not None:

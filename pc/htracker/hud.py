@@ -43,11 +43,12 @@ def draw_nose(frame, nose_px, inside_deadband: bool) -> None:
 
 def draw_stack(frame, lines: list[tuple[str, tuple]]) -> None:
     """La pila di informazioni in basso a sinistra: [(testo, colore), ...]
-    nell'ordine dall'alto in basso."""
+    nell'ordine dall'alto in basso. Spaziatura generosa: niente sovrapposizioni
+    ne' testo che esce dal bordo quando la finestra viene scalata."""
     h = frame.shape[0]
     for i, (txt, col) in enumerate(lines):
-        y = h - 12 - 22 * (len(lines) - 1 - i)
-        cv2.putText(frame, txt, (10, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, col, 2)
+        y = h - 46 - 26 * (len(lines) - 1 - i)
+        cv2.putText(frame, txt, (12, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, col, 2)
 
 
 def draw_status(frame, stats, top_text: str = "") -> None:
