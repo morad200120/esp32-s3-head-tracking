@@ -42,10 +42,10 @@ def parse_args() -> argparse.Namespace:
                         help="COM dell'ESP32 (es. COM7); senza = solo video")
     parser.add_argument("--camera", type=int, default=1,
                         help="indice webcam (default 1 = IMX678)")
-    parser.add_argument("--width", type=int, default=1280,
-                        help="risoluzione di CATTURA (la finestra la scala): "
-                             "640x480, 1280x720 (default), 1920x1080, 2560x1440")
-    parser.add_argument("--height", type=int, default=720)
+    parser.add_argument("--width", type=int, default=640,
+                        help="risoluzione di CATTURA (la finestra la scala con F): "
+                             "640x480 (default), 1280x720, 1920x1080")
+    parser.add_argument("--height", type=int, default=480)
     parser.add_argument("--log", default=None, metavar="FILE.csv",
                         help="registra per analizza_calci.py")
     return parser.parse_args()
