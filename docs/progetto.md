@@ -1,6 +1,6 @@
 # Progetto: Head Tracking Motorizzato — Il quadro di riferimento
 
-*Aggiornato al 2026-11-11 · T2 superata (respiro verificato su scheda) — prossima: T3, classe `Servo` + calibrazione*
+*Aggiornato al 2026-11-17 · T2–T7 SUPERATE — il sistema segue la faccia; resta T8 (NVS, WiFi) e le rifiniture*
 
 ---
 
@@ -73,12 +73,12 @@ Decisioni già prese (e alternative scartate):
 | T0 | Toolchain: build, flash, monitor seriale | `idf.py -p COM3 flash monitor` mostra i log | ✅ fatto |
 | T1 | **I2C: scan del bus** | il log elenca `0x40` (+ probabilmente `0x70`) | ✅ superata |
 | T2 | Primo movimento servo | il servo CH0 "respira" 1400–1600 µs piano piano | ✅ superata 2026-11-11 |
-| T3 | Classe `Servo` + calibrazione | min/center/max di pan e tilt salvati; soft limit e slew limiter funzionanti | 🔧 prossima — primo gesto: call-site in `main` |
-| T4 | Occhi: face detection su PC | finestra col rettangolo sulla faccia, FPS a schermo | ⬜ (attesa camera) |
-| T5 | Ponte seriale PC→ESP32 | l'ESP32 riceve `dx,dy` e fa eco; il PC stampa l'eco | ⬜ |
-| T6 | Circuito chiuso | la testa segue la faccia; taratura di Kp, deadband, slew | ⬜ |
-| T7 | Robustezza | faccia persa → hold → lento sweep; più facce → la più grande | ⬜ |
-| T8 | Rifiniture | HUD, log per taratura, (opzionale) WiFi | ⬜ |
+| T3 | Classe `Servo` + calibrazione | min/center/max di pan e tilt salvati; soft limit e slew limiter funzionanti | ✅ superata 2026-11-17 — calibrata al banco: pan 550-2450, tilt 1000-2000 |
+| T4 | Occhi: face detection su PC | finestra col rettangolo sulla faccia, FPS a schermo | ✅ superata 2026-11-17 — YuNet ~59 fps, naso stabilizzato |
+| T5 | Ponte seriale PC→ESP32 | l'ESP32 riceve `dx,dy` e fa eco; il PC stampa l'eco | ✅ superata 2026-11-16 — righe D/C, REPL su UART |
+| T6 | Circuito chiuso | la testa segue la faccia; taratura di Kp, deadband, slew | ✅ superata 2026-11-17 — legge incrementale, guadagno adattivo tappato, isteresi; calci come metodo di misura |
+| T7 | Robustezza | faccia persa → hold → lento sweep; più facce → la più grande | ✅ superata 2026-11-17 — TRK/HOLD/SEARCH + isteresi di rilevamento anti-fantasmi |
+| T8 | Rifiniture | HUD, log per taratura, (opzionale) WiFi | 🔧 parziale — HUD essenziale + log/analisi fatti; NVS e WiFi da fare |
 
 Nota: T4 può partire solo quando arriva la camera; T1–T3 e T5–T6 non dipendono da essa.
 
