@@ -48,6 +48,13 @@ static constexpr float kDeadband = 0.012f;
 // invece di essere troncati a zero.
 static float s_cmd_pan = 90.0f;
 static float s_cmd_tilt = 90.0f;
+// ISTERESI per asse: entrato nella zona morta, l'asse si ferma E CI RESTA
+// finche' l'errore non supera il doppio della soglia. Senza isteresi, un errore
+// che oscilla sulla soglia faceva strisciare il comando (0,045 gradi/tick,
+// invisibili) che nel Servo si accumulava fin sopra i 10 us di passo minimo:
+// micro-scatti ripetuti finche' non era centrato perfettamente.
+static bool s_fermo_pan = false;
+static bool s_fermo_tilt = false;
 // Un errore piu' vecchio di kFreshMs non si integra piu': se il PC smette di
 // inviare (faccia persa) la testa si ferma subito invece di proseguire per
 // kSilenceMs nella stessa direzione. MODALITA' VELOCE: ridotto da 80 a 50 ms.
@@ -155,9 +162,34 @@ static void control_task(void *)
             if (dy > 1.0f) dy = 1.0f;
             if (dy < -1.0f) dy = -1.0f;
 
-            // Deadband azzerata con guadagno adattivo (se reintrodotta: stessa logica)
-            if (fabsf(dx) <= kDeadband) dx = 0.0f; else dx -= copysignf(kDeadband, dx);
-            if (fabsf(dy) <= kDeadband) dy = 0.0f; else dy -= copysignf(kDeadband, dy);
+            // Deadband morbida + ISTERESI (due soglie, per asse): fermato resta
+            // fermo finche' l'errore non esce dal doppio della zona morta.
+            if (s_fermo_pan) {
+                if (fabsf(dx) > 2.0f * kDeadband) {
+                    s_fermo_pan = false;
+                    dx -= copysignf(kDeadband, dx);
+                } else {
+                    dx = 0.0f;
+                }
+            } else if (fabsf(dx) <= kDeadband) {
+                s_fermo_pan = true;
+                dx = 0.0f;
+            } else {
+                dx -= copysignf(kDeadband, dx);
+            }
+            if (s_fermo_tilt) {
+                if (fabsf(dy) > 2.0f * kDeadband) {
+                    s_fermo_tilt = false;
+                    dy -= copysignf(kDeadband, dy);
+                } else {
+                    dy = 0.0f;
+                }
+            } else if (fabsf(dy) <= kDeadband) {
+                s_fermo_tilt = true;
+                dy = 0.0f;
+            } else {
+                dy -= copysignf(kDeadband, dy);
+            }
 
             // GUADAGNO ADATTIVO: scala con la distanza per velocita' esplosiva lontano
             // e arrivo morbido vicino. Oltre kErrorThreshold il guadagno cresce linearmente.

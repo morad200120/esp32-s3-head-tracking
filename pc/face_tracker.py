@@ -24,7 +24,6 @@ Chiudi il monitor ESP-IDF prima di usare --port (la COM non si condivide).
 """
 
 import argparse
-import re
 import time
 from collections import deque
 from pathlib import Path
@@ -62,7 +61,6 @@ MEDIAN_N = 5          # mediana sulle ultime 5 misure grezze: ammazza i salti
 FILT_MIN = 0.04       # alpha del filtro a RIPOSO: piccolo = punto ben fermo
 FILT_MAX = 0.55       # alpha in MOVIMENTO veloce: grande = reattivo
 FILT_SPEED = 0.25     # velocita' (unita'/s) a meta' strada tra i due alpha
-CENTER_S = 0.5        # secondi dentro la zona morta per dichiarare CENTRATO
 
 # YuNet (OpenCV, 227 KB). Sostituisce BlazeFace "short range", che con la camera
 # a 640x480 perde la faccia sotto ~12% di altezza frame (~60 px): misurato,
@@ -70,9 +68,6 @@ CENTER_S = 0.5        # secondi dentro la zona morta per dichiarare CENTRATO
 MODEL = Path(__file__).resolve().parent / "face_detection_yunet_2023mar.onnx"
 # Colonne di una riga YuNet: x, y, w, h, (5 punti x,y: occhi, NASO, bocca), score.
 # Il naso e' alle colonne 8-9 e la fiducia alla 14.
-
-RE_X = re.compile(r"X (TRK|HOLD) pan (\d+) tilt (\d+)")
-
 
 
 def main() -> None:
@@ -144,10 +139,6 @@ def main() -> None:
     prev_sy = 0.0
     hist_x = deque(maxlen=MEDIAN_N)   # ultime misure GREZZE per la mediana
     hist_y = deque(maxlen=MEDIAN_N)
-    noise_hist = deque(maxlen=60)     # misure grezze recenti: per il rumore a riposo
-    centered_since = None             # da quando il naso sta nella zona morta
-    esp_state = "--"                  # TRK / HOLD parsato dalle righe X
-    esp_pan = esp_tilt = 0
     frames = 0
     distinct = 0          # frame diversi dal precedente (vedi miniatura nel ciclo)
     prev_thumb = None
@@ -228,7 +219,6 @@ def main() -> None:
                 dy_raw = 2.0 * ny / h - 1.0
                 hist_x.append(dx_raw)
                 hist_y.append(dy_raw)
-                noise_hist.append(dx_raw)
                 sx = sorted(hist_x)[len(hist_x) // 2]
                 sy = sorted(hist_y)[len(hist_y) // 2]
 
@@ -285,11 +275,6 @@ def main() -> None:
 
                 # --- HUD: cerchio della zona morta + punto colorato ---
                 dentro = (smooth_dx ** 2 + smooth_dy ** 2) ** 0.5 < DEADBAND
-                if dentro:
-                    if centered_since is None:
-                        centered_since = t_now
-                else:
-                    centered_since = None
                 r_db = int(DEADBAND * w / 2)
                 cv2.circle(frame, (w // 2, h // 2), r_db, (200, 200, 200), 1)
                 colore_naso = (0, 255, 0) if dentro else (0, 0, 255)
@@ -300,18 +285,8 @@ def main() -> None:
                 cv2.rectangle(frame, (bb.origin_x, bb.origin_y),
                               (bb.origin_x + bb.width, bb.origin_y + bb.height),
                               (0, 255, 0), 1)
-                if centered_since is not None and t_now - centered_since >= CENTER_S:
-                    cv2.putText(frame, "CENTRATO", (w // 2 - 60, h // 2 + r_db + 22),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
                 cv2.putText(frame, f"dx {dx:+.2f} dy {dy:+.2f} conf {score:.2f}",
                             (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
-                if len(noise_hist) >= 30:
-                    media = sum(noise_hist) / len(noise_hist)
-                    rum = (sum((v - media) ** 2 for v in noise_hist)
-                           / len(noise_hist)) ** 0.5
-                    cv2.putText(frame, f"rumore {rum*1000:.0f} mpk",
-                                (10, 58), cv2.FONT_HERSHEY_SIMPLEX, 0.6,
-                                (255, 255, 255), 1)
 
                 now = time.time()
                 if ser and (now - last_send) >= 1.0 / SEND_HZ:
@@ -329,14 +304,12 @@ def main() -> None:
             prev_t = None     # alla riacquisizione niente derivata sporca
             hist_x.clear()    # e nemmeno mediana/filtro con storia vecchia
             hist_y.clear()
-            centered_since = None
             if log_f:
                 log_f.write(f"{time.perf_counter() - t_start:.4f},0,,,,,\n")
             cv2.putText(frame, "no face", (10, 30),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
 
-        # echi e stato dall'ESP32: lettura NON bloccante, e le righe X
-        # alimentano anche il badge di stato in finestra.
+        # echi e stato dall'ESP32: lettura NON bloccante; in console solo E/S.
         if ser:
             n = ser.in_waiting
             if n:
@@ -344,10 +317,7 @@ def main() -> None:
                 *righe, rx_buf = rx_buf.split(b"\n")
                 for raw in righe:
                     line = raw.decode(errors="ignore").strip()
-                    m = RE_X.match(line)
-                    if m:
-                        esp_state, esp_pan, esp_tilt = m.group(1), int(m.group(2)), int(m.group(3))
-                    elif line.startswith(("E", "S")):
+                    if line.startswith(("E", "S")):
                         print(line)
                 rx_buf = rx_buf[-512:]     # un frammento senza newline non cresce all'infinito
 
@@ -360,7 +330,7 @@ def main() -> None:
             distinct = 0
             fps_t0 = now
             lum = float(frame.mean())      # 1 volta al secondo: costo trascurabile
-        cv2.putText(frame, f"{fps:.0f} fps ({fps_real:.0f} distinti)  cam {ms_read:.0f}ms  det {ms_det:.0f}ms",
+        cv2.putText(frame, f"{fps_real:.0f} fps",
                     (10, h - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 0), 2)
         # Avvisi in finestra: con esposizione fissa gli fps dipendono dalla luce
         # e dal carico del PC, non dalla camera. Meglio vederlo che indovinarlo.
@@ -372,14 +342,6 @@ def main() -> None:
         if lum < LUM_MIN:
             cv2.putText(frame, f"TROPPO SCURO (lum {lum:.0f}): serve piu' luce", (10, h - 68),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 165, 255), 2)
-
-        # Badge stato ESP in alto a destra (dal 1 Hz delle righe X)
-        if ser:
-            colore = (0, 255, 0) if esp_state == "TRK" else (0, 165, 255)
-            testo = f"{esp_state} pan {esp_pan} tilt {esp_tilt}"
-            (tw, _), _ = cv2.getTextSize(testo, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 2)
-            cv2.putText(frame, testo, (w - tw - 10, 30),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.7, colore, 2)
 
         cv2.imshow("head tracking - Q per uscire", frame)
         # pollKey non attende: waitKey(1) occupava ~6 ms a ciclo (misurato)
