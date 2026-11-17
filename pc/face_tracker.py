@@ -4,26 +4,34 @@
 Vede la faccia con la webcam (YuNet di OpenCV, cv2.FaceDetectorYN), misura
 lo scarto normalizzato dx, dy in [-1, 1] del NASO rispetto al centro
 dell'immagine, e lo manda all'ESP32 sulla seriale come righe "D <dx> <dy>".
-L'ESP non risponde ai "D"; stampa righe di stato "S ..." e diagnostica
-"X ..." a 1 Hz, che questo script mostra.
+L'ESP stampa righe di stato "S ..." e diagnostica "X ..." a 1 Hz, che qui
+vengono lette e mostrate NELLA FINESTRA (stato TRK/HOLD e posizioni).
 
+Il punto del naso e' stabilizzato in due passi (anti-jitter):
+  1. MEDIANA mobile sulle ultime misure grezze: i salti isolati del
+     keypoint (1-2 px di rumore) spariscano prima di entrare nel filtro;
+  2. filtro ADATTIVO alla velocita' (One-Euro semplificato): a riposo liscia
+     forte (punto fermo, niente micro-comandi), in movimento segue subito.
 Il PC NON decide gli angoli: misura soltanto (architettura del progetto).
 
 Uso:
     python face_tracker.py                  # solo video: prova T4 senza ESP32
     python face_tracker.py --port COM7      # completo: invia anche all'ESP32
     python face_tracker.py --camera 0       # scegli la webcam (default 1 = IMX678)
-    python face_tracker.py --log g.csv      # registra per analizza_log.py
+    python face_tracker.py --log g.csv      # registra per analizza_calci.py
+Tasti: Q esci · X calcio di prova su dx · Y calcio su dy.
 Chiudi il monitor ESP-IDF prima di usare --port (la COM non si condivide).
 """
 
 import argparse
+import re
 import time
+from collections import deque
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import serial
-from types import SimpleNamespace
 
 SEND_HZ = 120         # tetto all'invio: sopra i 60 fps della camera = si invia a OGNI
                       # frame (prima 50: con frame ogni 16.7 ms il filtro a 20 ms ne
@@ -35,24 +43,33 @@ MIN_CONF = 0.5        # fiducia minima YuNet. Misurato su frame veri: a 0.5 e 0.
                       # = piu' falsi positivi
 MIN_FACE_H = 0.04     # frazione minima di ALTEZZA frame per una faccia credibile
                       # (~19 px su 480): YuNet la trova ancora ~2 volte su 3
-SMOOTH = 0.25          # REATTIVO: EMA 0.25, valore validato (0.2 non provato). Reagisce
-                      # in 2 frame. Piu' basso = piu' rumore ma tracking istantaneo.
-DEADBAND = 0.0        # la zona morta morbida sta SOLO nel firmware (kDeadband): due
-                      # soglie in serie si sommavano e lasciavano ~2.5 gradi di errore
-LEAD_S = 0.08         # ANTICIPO 0.08 s (era 0.12): l'anticipo deriva l'errore e
-                      # la derivata AMPLIFICA il tremolio del naso -> jitter a
-                      # riposo segnalato sui calci. 0.08 bilancia ritardo totale
-                      # (~150-200 ms) senza amplificare il rumore.
+LEAD_S = 0.08         # ANTICIPO: l'anticipo deriva l'errore e la derivata
+                      # AMPLIFICA il tremolio. Col filtro adattivo la derivata
+                      # a riposo e' ~zero: 0.08 resta il compromesso validato.
+DEADBAND = 0.012      # zona morta MOSTRATA a video (quella che comanda e'
+                      # kDeadband nel firmware, stesso valore): dentro il cerchio
+                      # la testa si considera centrata
 FPS_MIN = 55          # sotto questo la finestra avvisa (la camera da' 60)
 KICK_AMP = 0.25       # ampiezza del calcio di prova (errore finto, ~10 gradi di FOV)
 KICK_S = 0.2          # durata del calcio
 LUM_MIN = 25          # luminosita' media 0-255 sotto cui la finestra avvisa
+
+# --- stabilizzazione del naso (anti-jitter) ---
+MEDIAN_N = 5          # mediana sulle ultime 5 misure grezze: ammazza i salti
+                      # isolati del keypoint prima del filtro
+FILT_MIN = 0.04       # alpha del filtro a RIPOSO: piccolo = punto ben fermo
+FILT_MAX = 0.55       # alpha in MOVIMENTO veloce: grande = reattivo
+FILT_SPEED = 0.25     # velocita' (unita'/s) a meta' strada tra i due alpha
+CENTER_S = 0.5        # secondi dentro la zona morta per dichiarare CENTRATO
+
 # YuNet (OpenCV, 227 KB). Sostituisce BlazeFace "short range", che con la camera
 # a 640x480 perde la faccia sotto ~12% di altezza frame (~60 px): misurato,
 # YuNet arriva al ~5%. Costa ~6 ms a frame invece di ~2.
 MODEL = Path(__file__).resolve().parent / "face_detection_yunet_2023mar.onnx"
 # Colonne di una riga YuNet: x, y, w, h, (5 punti x,y: occhi, NASO, bocca), score.
 # Il naso e' alle colonne 8-9 e la fiducia alla 14.
+
+RE_X = re.compile(r"X (TRK|HOLD) pan (\d+) tilt (\d+)")
 
 
 
@@ -123,6 +140,12 @@ def main() -> None:
     prev_t = None        # istante dell'ultima misura valida: serve a LEAD_S
     prev_sx = 0.0
     prev_sy = 0.0
+    hist_x = deque(maxlen=MEDIAN_N)   # ultime misure GREZZE per la mediana
+    hist_y = deque(maxlen=MEDIAN_N)
+    noise_hist = deque(maxlen=60)     # misure grezze recenti: per il rumore a riposo
+    centered_since = None             # da quando il naso sta nella zona morta
+    esp_state = "--"                  # TRK / HOLD parsato dalle righe X
+    esp_pan = esp_tilt = 0
     frames = 0
     distinct = 0          # frame diversi dal precedente (vedi miniatura nel ciclo)
     prev_thumb = None
@@ -198,19 +221,33 @@ def main() -> None:
                 last_nose = (nx, ny)
                 score = det.score
 
-                # Scarto dal NASO (non dal centro del box: il box pulsa, il naso no)
+                # --- stabilizzazione, passo 1: MEDIANA sulle grezze ---
                 dx_raw = 2.0 * nx / w - 1.0        # -1..1, >0 = naso a destra
                 dy_raw = 2.0 * ny / h - 1.0
-                smooth_dx = SMOOTH * smooth_dx + (1.0 - SMOOTH) * dx_raw
-                smooth_dy = SMOOTH * smooth_dy + (1.0 - SMOOTH) * dy_raw
+                hist_x.append(dx_raw)
+                hist_y.append(dy_raw)
+                noise_hist.append(dx_raw)
+                sx = sorted(hist_x)[len(hist_x) // 2]
+                sy = sorted(hist_y)[len(hist_y) // 2]
+
+                # --- passo 2: filtro ADATTIVO alla velocita' (1-euro) ---
+                # A riposo alpha ~ FILT_MIN: il punto sta fermo e il jitter non
+                # diventa comando. In movimento alpha cresce: reattivita'.
+                t_now = time.perf_counter()
+                if prev_t is not None and 0.0 < t_now - prev_t < 0.2:
+                    dt = t_now - prev_t
+                    speed = ((sx - prev_sx) ** 2 + (sy - prev_sy) ** 2) ** 0.5 / dt
+                else:
+                    dt = 0.0
+                    speed = 0.0
+                alpha = FILT_MIN + (FILT_MAX - FILT_MIN) * speed / (speed + FILT_SPEED)
+                smooth_dx += alpha * (sx - smooth_dx)
+                smooth_dy += alpha * (sy - smooth_dy)
 
                 # Anticipo: velocita' dell'errore tra due misure consecutive.
                 # Se l'errore sta calando (la testa sta arrivando) il comando
                 # si riduce PRIMA di arrivare: e' cio' che evita lo sforamento.
-                # Dopo una pausa (> 0.2 s) la derivata non ha senso: si azzera.
-                t_now = time.perf_counter()
-                if prev_t is not None and 0.0 < t_now - prev_t < 0.2:
-                    dt = t_now - prev_t
+                if dt > 0.0:
                     vx = (smooth_dx - prev_sx) / dt
                     vy = (smooth_dy - prev_sy) / dt
                 else:
@@ -237,12 +274,35 @@ def main() -> None:
                     log_f.write(f"{t_now - t_start:.4f},1,{dx_raw:.4f},{dy_raw:.4f},"
                                 f"{dx:.4f},{dy:.4f},{(kick_axis if kick_on else '')}\n")
 
+                # --- HUD: cerchio della zona morta + punto colorato ---
+                dentro = (smooth_dx ** 2 + smooth_dy ** 2) ** 0.5 < DEADBAND
+                if dentro:
+                    if centered_since is None:
+                        centered_since = t_now
+                else:
+                    centered_since = None
+                r_db = int(DEADBAND * w / 2)
+                cv2.circle(frame, (w // 2, h // 2), r_db, (200, 200, 200), 1)
+                colore_naso = (0, 255, 0) if dentro else (0, 0, 255)
+                px_nose = int(nx), int(ny)
+                cv2.circle(frame, px_nose, 4, colore_naso, -1)
+                cv2.circle(frame, px_nose, 8, colore_naso, 1)
+
                 cv2.rectangle(frame, (bb.origin_x, bb.origin_y),
                               (bb.origin_x + bb.width, bb.origin_y + bb.height),
                               (0, 255, 0), 1)
-                cv2.circle(frame, (int(nx), int(ny)), 7, (0, 0, 255), 2)
+                if centered_since is not None and t_now - centered_since >= CENTER_S:
+                    cv2.putText(frame, "CENTRATO", (w // 2 - 60, h // 2 + r_db + 22),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
                 cv2.putText(frame, f"dx {dx:+.2f} dy {dy:+.2f} conf {score:.2f}",
                             (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
+                if len(noise_hist) >= 30:
+                    media = sum(noise_hist) / len(noise_hist)
+                    rum = (sum((v - media) ** 2 for v in noise_hist)
+                           / len(noise_hist)) ** 0.5
+                    cv2.putText(frame, f"rumore {rum*1000:.0f} mpk",
+                                (10, 58), cv2.FONT_HERSHEY_SIMPLEX, 0.6,
+                                (255, 255, 255), 1)
 
                 now = time.time()
                 if ser and (now - last_send) >= 1.0 / SEND_HZ:
@@ -258,15 +318,16 @@ def main() -> None:
         else:
             last_nose = None
             prev_t = None     # alla riacquisizione niente derivata sporca
+            hist_x.clear()    # e nemmeno mediana/filtro con storia vecchia
+            hist_y.clear()
+            centered_since = None
             if log_f:
                 log_f.write(f"{time.perf_counter() - t_start:.4f},0,,,,,\n")
             cv2.putText(frame, "no face", (10, 30),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
 
-        # echi e stato dall'ESP32: lettura NON bloccante. readline() con timeout
-        # 10 ms aspettava un '\n' che il prompt "head> " (senza newline) non manda
-        # mai: misurato 4.2 ms a ciclo con picchi di 23 ms = invio a scatti.
-        # Si legge solo cio' che c'e' e si spezza per righe tenendo il resto.
+        # echi e stato dall'ESP32: lettura NON bloccante, e le righe X
+        # alimentano anche il badge di stato in finestra.
         if ser:
             n = ser.in_waiting
             if n:
@@ -274,9 +335,10 @@ def main() -> None:
                 *righe, rx_buf = rx_buf.split(b"\n")
                 for raw in righe:
                     line = raw.decode(errors="ignore").strip()
-                    # "X" = diagnostica 1 Hz del firmware: senza, con la COM occupata
-                    # dal Python non c'e' modo di vederla
-                    if line.startswith(("E", "S", "X")):
+                    m = RE_X.match(line)
+                    if m:
+                        esp_state, esp_pan, esp_tilt = m.group(1), int(m.group(2)), int(m.group(3))
+                    elif line.startswith(("E", "S")):
                         print(line)
                 rx_buf = rx_buf[-512:]     # un frammento senza newline non cresce all'infinito
 
@@ -301,6 +363,14 @@ def main() -> None:
         if lum < LUM_MIN:
             cv2.putText(frame, f"TROPPO SCURO (lum {lum:.0f}): serve piu' luce", (10, h - 68),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 165, 255), 2)
+
+        # Badge stato ESP in alto a destra (dal 1 Hz delle righe X)
+        if ser:
+            colore = (0, 255, 0) if esp_state == "TRK" else (0, 165, 255)
+            testo = f"{esp_state} pan {esp_pan} tilt {esp_tilt}"
+            (tw, _), _ = cv2.getTextSize(testo, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 2)
+            cv2.putText(frame, testo, (w - tw - 10, 30),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.7, colore, 2)
 
         cv2.imshow("head tracking - Q per uscire", frame)
         # pollKey non attende: waitKey(1) occupava ~6 ms a ciclo (misurato)
