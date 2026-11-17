@@ -43,9 +43,11 @@ MIN_CONF = 0.5        # fiducia minima YuNet. Misurato su frame veri: a 0.5 e 0.
                       # = piu' falsi positivi
 MIN_FACE_H = 0.04     # frazione minima di ALTEZZA frame per una faccia credibile
                       # (~19 px su 480): YuNet la trova ancora ~2 volte su 3
-LEAD_S = 0.08         # ANTICIPO: l'anticipo deriva l'errore e la derivata
-                      # AMPLIFICA il tremolio. Col filtro adattivo la derivata
-                      # a riposo e' ~zero: 0.08 resta il compromesso validato.
+LEAD_S = 0.06         # ANTICIPO, SOLO per il centraggio fine (vedi LEAD_ZONE):
+                      # a errore grande estrapolare la velocita' significa
+                      # ordinare di arrivare OLTRE il bersaglio -> sorpasso e
+                      # faccia fuori campo nei movimenti veloci.
+LEAD_ZONE = 0.25      # sotto questo errore l'anticipo agisce; sopra, mai
 DEADBAND = 0.012      # zona morta MOSTRATA a video (quella che comanda e'
                       # kDeadband nel firmware, stesso valore): dentro il cerchio
                       # la testa si considera centrata
@@ -253,8 +255,15 @@ def main() -> None:
                 else:
                     vx = vy = 0.0
                 prev_t, prev_sx, prev_sy = t_now, smooth_dx, smooth_dy
-                lead_dx = max(-1.0, min(1.0, smooth_dx + LEAD_S * vx))
-                lead_dy = max(-1.0, min(1.0, smooth_dy + LEAD_S * vy))
+                # Anticipo attivo solo nel centraggio fine: in caccia grossa
+                # (errore oltre LEAD_ZONE) la velocita' e' per lo' piu' la testa
+                # che sta arrivando: estrapolarla = sorpasso garantito.
+                if (smooth_dx ** 2 + smooth_dy ** 2) ** 0.5 < LEAD_ZONE:
+                    lead_dx = max(-1.0, min(1.0, smooth_dx + LEAD_S * vx))
+                    lead_dy = max(-1.0, min(1.0, smooth_dy + LEAD_S * vy))
+                else:
+                    lead_dx = max(-1.0, min(1.0, smooth_dx))
+                    lead_dy = max(-1.0, min(1.0, smooth_dy))
                 dx = lead_dx if abs(lead_dx) > DEADBAND else 0.0
                 dy = lead_dy if abs(lead_dy) > DEADBAND else 0.0
 

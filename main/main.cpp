@@ -30,15 +30,16 @@ static constexpr int kPanSign = -1;
 static constexpr int kTiltSign = -1;
 // CONTROLLO ADATTIVO: il guadagno scala con l'errore per velocita' massima
 // lontano e arrivo morbido vicino. Gradi/tick = base + (errore - threshold) * boost.
-// TARATURA SUI CALCI 2026-11-17: sorpasso pan 13% / tilt 17% -> guadagni
-// abbassati ~10-20% per portarlo sotto il 10%. Se assestamento sale sopra 1 s
-// senza sorpasso: rialzarli (regola di Claude: sorpasso alto = troppo guadagno,
-// assestamento lento senza sorpasso = troppo poco).
-static constexpr float kPanBase = 4.0f;        // guadagno sotto soglia
-static constexpr float kPanBoost = 5.0f;       // guadagno aggiuntivo per unita' di errore oltre soglia
-static constexpr float kTiltBase = 3.0f;
-static constexpr float kTiltBoost = 3.5f;
+// TARATURA 2026-11-17bis: sorpasso ancora alto e faccia persa nei movimenti
+// veloci -> (1) l'errore che alimenta il boost si SATURA a kGainErrMax:
+// oltre, il guadagno non cresce piu' (comandare 480 gradi/s con 150-200 ms
+// di ritardo d'anello = sorpasso garantito); (2) guadagni giu un altro giro.
+static constexpr float kPanBase = 3.5f;        // guadagno sotto soglia
+static constexpr float kPanBoost = 3.5f;       // guadagno aggiuntivo per unita' di errore oltre soglia
+static constexpr float kTiltBase = 2.6f;
+static constexpr float kTiltBoost = 2.5f;
 static constexpr float kErrorThreshold = 0.15f; // sotto 0.15 (~6 gradi FOV) guadagno base, sopra cresce
+static constexpr float kGainErrMax = 0.5f;     // TAPPO: max guadagno pan = 3.5+(0.5-0.15)*3.5 = 4.7 gradi/tick ~ 235 gradi/s
 // Zona morta MORBIDA alzata a 0.012 (~0,5 gradi): a 0.008 il tremolio del naso
 // a riposo passava e la testa micro-vibrava (jitter segnalato sui calci #1).
 static constexpr float kDeadband = 0.012f;
@@ -162,8 +163,8 @@ static void control_task(void *)
             // e arrivo morbido vicino. Oltre kErrorThreshold il guadagno cresce linearmente.
             // Es. pan a dx=0.5 (>0.15): gain = 4.5 + (0.5-0.15)*6.0 = 6.6 gradi/tick = 330 gradi/s
             //     pan a dx=0.1 (<0.15): gain = 4.5 gradi/tick = 225 gradi/s (frenata dolce)
-            const float abs_dx = fabsf(dx);
-            const float abs_dy = fabsf(dy);
+            const float abs_dx = fabsf(dx) > kGainErrMax ? kGainErrMax : fabsf(dx);
+            const float abs_dy = fabsf(dy) > kGainErrMax ? kGainErrMax : fabsf(dy);
             const float gain_pan = abs_dx > kErrorThreshold
                 ? kPanBase + (abs_dx - kErrorThreshold) * kPanBoost
                 : kPanBase;
@@ -221,13 +222,12 @@ extern "C" void app_main(void)
 
     s_pan = new Servo(s_driver, kPanChannel, kCalPan);
     s_tilt = new Servo(s_driver, kTiltChannel, kCalTilt);
-    // SLEW MASSIMO: 100 us/tick a 50 Hz = 5000 us/s ~ 450 gradi/s (11 us/grado).
-    // Comando massimo con guadagno adattivo: errore 1.0 -> gain_pan = 4.5 + 0.85*6.0 = 9.6
-    // gradi/tick = 480 gradi/s, sopra lo slew (450): oltre, il bersaglio corre avanti al servo.
-    // il comando. MG996R spec: 0.17 s/60° = 350 gradi/s no-load, con carico NON misurato.
-    // Velocita' reale con la torretta montata: non misurata.
-    s_pan->set_slew(100.0f);
-    s_tilt->set_slew(100.0f);
+    // SLEW: 60 us/tick a 50 Hz = 3000 us/s ~ 270 gradi/s (11 us/grado), sopra il
+    // comando massimo (~235 gradi/s col tappo kGainErrMax) cosi' il servo riesce
+    // sempre a stare dietro al bersaglio. Prima era 100 (450 gradi/s): la testa
+    // volava oltre e la faccia usciva dall'inquadratura nei movimenti veloci.
+    s_pan->set_slew(60.0f);
+    s_tilt->set_slew(60.0f);
     s_pan->center();
     s_tilt->center();
 
