@@ -55,3 +55,11 @@ class FaceDetector:
         if tracking:
             return config.MIN_CONF, config.MIN_FACE_H
         return config.ACQ_CONF, config.ACQ_FACE_H
+
+
+def scale_face(face: Face, kx: float, ky: float) -> Face:
+    """Riporta una faccia alle coordinate del frame intero, dopo che il
+    rilevamento e' avvenuto sul downscale (vedi config.DET_MAX_W)."""
+    return Face(round(face.x * kx), round(face.y * ky),
+                round(face.w * kx), round(face.h * ky),
+                face.nose_x * kx, face.nose_y * ky, face.score)

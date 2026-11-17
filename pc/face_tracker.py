@@ -31,7 +31,7 @@ from htracker.filtering import NoseStabilizer, apply_lead
 from htracker.hud import (COL_OTHER, COL_TEXT, COL_TRACKED, draw_center_guide,
                           draw_face, draw_nose, draw_stack, draw_status)
 from htracker.serial_link import EspLink
-from htracker.vision import Face, FaceDetector
+from htracker.vision import Face, FaceDetector, scale_face
 
 WINDOW = "head tracking - Q per uscire"
 
@@ -42,10 +42,11 @@ def parse_args() -> argparse.Namespace:
                         help="COM dell'ESP32 (es. COM7); senza = solo video")
     parser.add_argument("--camera", type=int, default=1,
                         help="indice webcam (default 1 = IMX678)")
-    parser.add_argument("--width", type=int, default=1280,
-                        help="risoluzione di CATTURA (la finestra la scala): "
-                             "640x480, 1280x720 (default), 1920x1080, 2560x1440")
-    parser.add_argument("--height", type=int, default=720)
+    parser.add_argument("--width", type=int, default=1920,
+                        help="risoluzione di CATTURA (il video si mostra cosi'; "
+                             "il rilevamento si riduce da solo a DET_MAX_W): "
+                             "1280x720, 1920x1080 (default), 2560x1440")
+    parser.add_argument("--height", type=int, default=1080)
     parser.add_argument("--log", default=None, metavar="FILE.csv",
                         help="registra per analizza_calci.py")
     return parser.parse_args()
@@ -120,10 +121,26 @@ def main() -> None:
             frame = cv2.rotate(frame, cv2.ROTATE_180)
         h, w = frame.shape[:2]
         stats.mark(frame)
+
+        # Il RILEVAMENTO lavora su una copia ridotta (al piu' DET_MAX_W di
+        # larghezza): il video si mostra a piena risoluzione, il naso si misura
+        # sul downscale. Le facce tornano poi alle coordinate del frame intero
+        # per il disegno, i clic e la distanza in px.
+        det_frame = frame
+        kx = ky = 1.0
+        if w > config.DET_MAX_W:
+            k = config.DET_MAX_W / w
+            det_h = int(h * k)
+            det_frame = cv2.resize(frame, (config.DET_MAX_W, det_h),
+                                   interpolation=cv2.INTER_AREA)
+            kx = config.DET_MAX_W / w
+            ky = det_h / h
         draw_center_guide(frame)
 
         # --- rilevamento e cancelli dinamici ---
-        faces = detector.detect(frame)
+        faces = detector.detect(det_frame)
+        if kx != 1.0:
+            faces = [scale_face(f, kx, ky) for f in faces]
         min_conf, min_h = detector.gates(tracking=last_nose is not None)
         cand = [f for f in faces if f.score >= min_conf and f.h >= min_h * h]
 
