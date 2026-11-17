@@ -92,3 +92,4 @@ Desktop.ini
 
 # VS Code settings locali (percorsi assoluti macchina)
 .vscode/
+pc/*.csv
