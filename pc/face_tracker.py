@@ -35,14 +35,17 @@ MIN_CONF = 0.5        # fiducia minima YuNet. Misurato su frame veri: a 0.5 e 0.
                       # = piu' falsi positivi
 MIN_FACE_H = 0.04     # frazione minima di ALTEZZA frame per una faccia credibile
                       # (~19 px su 480): YuNet la trova ancora ~2 volte su 3
-SMOOTH = 0.5          # EMA sullo scarto: piu' basso = meno ritardo = meno overshoot
+SMOOTH = 0.25          # REATTIVO: EMA 0.25, valore validato (0.2 non provato). Reagisce
+                      # in 2 frame. Piu' basso = piu' rumore ma tracking istantaneo.
 DEADBAND = 0.0        # la zona morta morbida sta SOLO nel firmware (kDeadband): due
                       # soglie in serie si sommavano e lasciavano ~2.5 gradi di errore
-LEAD_S = 0.06         # secondi di anticipo: l'errore misurato e' in ritardo
-                      # (camera+rilevamento+seriale+servo; ~50-100 ms e' una STIMA,
-                      # non misurata), si comanda dove il naso SARA'.
-                      # Alzare se sfora ancora, abbassare se vibra.
+LEAD_S = 0.12         # ANTICIPO 0.12 s, validato (0.15 non provato; era 0.06) per compensare
+                      # ritardo camera+rilevamento+seriale+servo (~200 ms misurati).
+                      # Con guadagno adattivo la testa accelera piu' forte: anticipo
+                      # piu' alto evita che resti indietro. Ridurre se sorpassa troppo.
 FPS_MIN = 55          # sotto questo la finestra avvisa (la camera da' 60)
+KICK_AMP = 0.25       # ampiezza del calcio di prova (errore finto, ~10 gradi di FOV)
+KICK_S = 0.2          # durata del calcio
 LUM_MIN = 25          # luminosita' media 0-255 sotto cui la finestra avvisa
 # YuNet (OpenCV, 227 KB). Sostituisce BlazeFace "short range", che con la camera
 # a 640x480 perde la faccia sotto ~12% di altezza frame (~60 px): misurato,
@@ -68,7 +71,7 @@ def main() -> None:
 
     log_f = open(args.log, "w", encoding="utf-8") if args.log else None
     if log_f:
-        log_f.write("t_s,face,raw_dx,raw_dy,sent_dx,sent_dy\n")
+        log_f.write("t_s,face,raw_dx,raw_dy,sent_dx,sent_dy,kick\n")
     t_start = time.perf_counter()
 
     if not MODEL.exists():
@@ -110,6 +113,8 @@ def main() -> None:
           f"@ {cap.get(cv2.CAP_PROP_FPS):.0f} fps richiesti")
 
     last_send = 0.0
+    kick_until = 0.0      # fino a quando dura il calcio di prova (perf_counter)
+    kick_axis = "x"
     rx_buf = b""          # byte ricevuti dall'ESP32 non ancora chiusi da '\n'
     last_log = 0.0
     last_nose = None     # ultimo naso visto (px): da' continuita' al tracciamento
@@ -216,9 +221,21 @@ def main() -> None:
                 dx = lead_dx if abs(lead_dx) > DEADBAND else 0.0
                 dy = lead_dy if abs(lead_dy) > DEADBAND else 0.0
 
+                # CALCIO di prova (tasti x / y): per KICK_S secondi si somma
+                # un errore finto a un asse. La testa si sposta di qualche grado e
+                # poi l'anello la riporta sul naso: un gradino identico a ogni
+                # prova, senza che la persona si muova. Nel log la colonna "kick"
+                # lo segna, cosi' l'analisi sa quando e' partito.
+                kick_on = time.perf_counter() < kick_until
+                if kick_on:
+                    if kick_axis == "x":
+                        dx = max(-1.0, min(1.0, dx + KICK_AMP))
+                    else:
+                        dy = max(-1.0, min(1.0, dy + KICK_AMP))
+
                 if log_f:
                     log_f.write(f"{t_now - t_start:.4f},1,{dx_raw:.4f},{dy_raw:.4f},"
-                                f"{dx:.4f},{dy:.4f}\n")
+                                f"{dx:.4f},{dy:.4f},{(kick_axis if kick_on else '')}\n")
 
                 cv2.rectangle(frame, (bb.origin_x, bb.origin_y),
                               (bb.origin_x + bb.width, bb.origin_y + bb.height),
@@ -242,7 +259,7 @@ def main() -> None:
             last_nose = None
             prev_t = None     # alla riacquisizione niente derivata sporca
             if log_f:
-                log_f.write(f"{time.perf_counter() - t_start:.4f},0,,,,\n")
+                log_f.write(f"{time.perf_counter() - t_start:.4f},0,,,,,\n")
             cv2.putText(frame, "no face", (10, 30),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
 
@@ -287,8 +304,13 @@ def main() -> None:
 
         cv2.imshow("head tracking - Q per uscire", frame)
         # pollKey non attende: waitKey(1) occupava ~6 ms a ciclo (misurato)
-        if cv2.pollKey() & 0xFF == ord("q"):
+        key = cv2.pollKey() & 0xFF
+        if key == ord("q"):
             break
+        if key in (ord("x"), ord("y")):          # calcio di prova, vedi sopra
+            kick_axis = chr(key)
+            kick_until = time.perf_counter() + KICK_S
+            print(f"calcio {kick_axis} ({KICK_AMP:+.2f} per {KICK_S:.1f} s) — stai fermo")
 
     cap.release()
     cv2.destroyAllWindows()
