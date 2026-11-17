@@ -273,7 +273,7 @@ def main() -> None:
                     log_f.write(f"{t_now - t_start:.4f},1,{dx_raw:.4f},{dy_raw:.4f},"
                                 f"{dx:.4f},{dy:.4f},{(kick_axis if kick_on else '')}\n")
 
-                # --- HUD: cerchio della zona morta + punto colorato ---
+                # --- HUD: cerchio della zona morta + punto colorato + linea al centro ---
                 dentro = (smooth_dx ** 2 + smooth_dy ** 2) ** 0.5 < DEADBAND
                 r_db = int(DEADBAND * w / 2)
                 cv2.circle(frame, (w // 2, h // 2), r_db, (200, 200, 200), 1)
@@ -281,6 +281,17 @@ def main() -> None:
                 px_nose = int(nx), int(ny)
                 cv2.circle(frame, px_nose, 4, colore_naso, -1)
                 cv2.circle(frame, px_nose, 8, colore_naso, 1)
+
+                # Linea naso->centro con la distanza a meta': il "quanto manca".
+                # px = distanza fisica nell'immagine; e = modulo dell'errore
+                # normalizzato (0 = centrato, 1 = bordo).
+                cv2.line(frame, (w // 2, h // 2), px_nose, colore_naso, 1)
+                dist_px = ((nx - w / 2) ** 2 + (ny - h / 2) ** 2) ** 0.5
+                err_mod = (smooth_dx ** 2 + smooth_dy ** 2) ** 0.5
+                cv2.putText(frame, f"d {dist_px:.0f}px  e {err_mod:.2f}",
+                            ((w // 2 + px_nose[0]) // 2 - 45,
+                             (h // 2 + px_nose[1]) // 2 - 8),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.55, colore_naso, 1)
 
                 cv2.rectangle(frame, (bb.origin_x, bb.origin_y),
                               (bb.origin_x + bb.width, bb.origin_y + bb.height),
