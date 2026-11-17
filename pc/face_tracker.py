@@ -19,7 +19,9 @@ Uso:
     python face_tracker.py --port COM7      # completo: invia anche all'ESP32
     python face_tracker.py --camera 0       # scegli la webcam (default 1 = IMX678)
     python face_tracker.py --log g.csv      # registra per analizza_calci.py
-Tasti: Q esci · X calcio di prova su dx · Y calcio su dy.
+Tasti: Q esci · X calcio di prova su dx · Y calcio su dy · TAB scorre le facce.
+CLIC su una faccia = selezionala come bersaglio (bypassa la verifica: comando
+umano esplicito). Tutte le facce hanno il rettangolo; quella seguita e' verde.
 Chiudi il monitor ESP-IDF prima di usare --port (la COM non si condivide).
 """
 
@@ -145,6 +147,8 @@ def main() -> None:
     hist_x = deque(maxlen=MEDIAN_N)   # ultime misure GREZZE per la mediana
     hist_y = deque(maxlen=MEDIAN_N)
     seen_frames = 0                   # frame consecutivi con faccia (acquisizione)
+    ui_click = []                     # clic pendenti [(x, y)] dalla finestra
+    cicla = False                     # TAB: passa alla faccia successiva
     frames = 0
     distinct = 0          # frame diversi dal precedente (vedi miniatura nel ciclo)
     prev_thumb = None
@@ -154,6 +158,11 @@ def main() -> None:
     lum = 255.0       # finche' non c'e' la prima misura non si avvisa
     ms_read = 0.0     # strumentazione: ms di lettura frame e di rilevamento,
     ms_det = 0.0      # per capire chi tiene basso il fps
+
+    cv2.namedWindow("head tracking - Q per uscire")
+    cv2.setMouseCallback("head tracking - Q per uscire",
+                         lambda e, x, y, f, p: ui_click.append((x, y))
+                         if e == cv2.EVENT_LBUTTONDOWN else None)
 
     while True:
         t0 = time.perf_counter()
@@ -219,6 +228,38 @@ def main() -> None:
                 else:
                     nx, ny, bb, det = max(
                         cand, key=lambda c: c[2].width * c[2].height)
+
+                # SELEZIONE UMANA: clic su una faccia (bypassa la verifica:
+                # e' un comando esplicito) oppure TAB per scorrerle.
+                while ui_click:
+                    cx, cy = ui_click.pop(0)
+                    for ax, ay, abb, _ in cand:
+                        if (abb.origin_x <= cx <= abb.origin_x + abb.width
+                                and abb.origin_y <= cy <= abb.origin_y + abb.height):
+                            nx, ny, bb, det = ax, ay, abb, _
+                            last_nose = (ax, ay)
+                            print(f"selezione: faccia a ({ax:.0f},{ay:.0f})")
+                            break
+                if cicla:
+                    cicla = False
+                    if len(cand) > 1:
+                        if last_nose is None:
+                            base = 0
+                        else:
+                            diste = [(c[0] - last_nose[0]) ** 2
+                                     + (c[1] - last_nose[1]) ** 2 for c in cand]
+                            base = diste.index(min(diste))
+                        nx, ny, bb, det = cand[(base + 1) % len(cand)]
+                        last_nose = (nx, ny)
+                        print(f"TAB: faccia a ({nx:.0f},{ny:.0f})")
+
+                # tutte le facce: rettangolo tenue; quella seguita verra'
+                # ridisegnata verde e spessa piu' sotto
+                for ax, ay, abb, _ in cand:
+                    cv2.rectangle(frame, (abb.origin_x, abb.origin_y),
+                                  (abb.origin_x + abb.width,
+                                   abb.origin_y + abb.height),
+                                  (0, 200, 255), 1)
 
                 # ACQUISIZIONE: senza un naso gia' tracciato, il bersaglio va
                 # confermato per ACQ_FRAMES frame consecutivi. I fantasmi di
@@ -384,6 +425,8 @@ def main() -> None:
         key = cv2.pollKey() & 0xFF
         if key == ord("q"):
             break
+        if key == 9:                             # TAB: scorri le facce
+            cicla = True
         if key in (ord("x"), ord("y")):          # calcio di prova, vedi sopra
             kick_axis = chr(key)
             kick_until = time.perf_counter() + KICK_S
