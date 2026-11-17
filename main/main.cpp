@@ -17,10 +17,11 @@
 // ESP->PC "S ..." al cambio stato TRK/HOLD, "X ..." diagnostica a 1 Hz.
 static const char *TAG = "main";
 
-// Calibrazioni servo MG996R: PROVVISORIE (range tipico 500-2500 us). Centri e
-// finecorsa reali da misurare sul banco prima di fidarsi dei 0/180 gradi.
-static const Calibration kCalPan = {.min_us = 500, .center_us = 1500, .max_us = 2500};
-static const Calibration kCalTilt = {.min_us = 500, .center_us = 1500, .max_us = 2500};
+// Calibrazioni misurate al banco 2026-11-17: ronzio a 500/2500 su entrambi,
+// centri a 1500 confermati dal probe. Pan libero (margine dal ronzio); tilt
+// piu' stretto: alla fotocamera non serve di piu' e resta lontano dai limiti.
+static const Calibration kCalPan = {.min_us = 550, .center_us = 1500, .max_us = 2450};
+static const Calibration kCalTilt = {.min_us = 1000, .center_us = 1500, .max_us = 2000};
 
 static constexpr uint8_t kPanChannel = 0;
 static constexpr uint8_t kTiltChannel = 15;
