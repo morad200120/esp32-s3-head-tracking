@@ -30,16 +30,18 @@ static constexpr int kPanSign = -1;
 static constexpr int kTiltSign = -1;
 // CONTROLLO ADATTIVO: il guadagno scala con l'errore per velocita' massima
 // lontano e arrivo morbido vicino. Gradi/tick = base + (errore - threshold) * boost.
-// Oltre kErrorThreshold il guadagno cresce linearmente: errore grande = scatto
-// esplosivo, errore piccolo = guadagno base. NON verificato su gradini grandi.
-static constexpr float kPanBase = 4.5f;        // guadagno sotto soglia
-static constexpr float kPanBoost = 6.0f;       // guadagno aggiuntivo per unita' di errore oltre soglia
-static constexpr float kTiltBase = 3.4f;
-static constexpr float kTiltBoost = 4.5f;
+// TARATURA SUI CALCI 2026-11-17: sorpasso pan 13% / tilt 17% -> guadagni
+// abbassati ~10-20% per portarlo sotto il 10%. Se assestamento sale sopra 1 s
+// senza sorpasso: rialzarli (regola di Claude: sorpasso alto = troppo guadagno,
+// assestamento lento senza sorpasso = troppo poco).
+static constexpr float kPanBase = 4.0f;        // guadagno sotto soglia
+static constexpr float kPanBoost = 5.0f;       // guadagno aggiuntivo per unita' di errore oltre soglia
+static constexpr float kTiltBase = 3.0f;
+static constexpr float kTiltBoost = 3.5f;
 static constexpr float kErrorThreshold = 0.15f; // sotto 0.15 (~6 gradi FOV) guadagno base, sopra cresce
-// Zona morta MORBIDA come nella taratura validata (0.008 ~ 0.3 gradi).
-// Con deadband 0 il rumore del naso (~1 px) diventerebbe micro-movimenti.
-static constexpr float kDeadband = 0.008f;
+// Zona morta MORBIDA alzata a 0.012 (~0,5 gradi): a 0.008 il tremolio del naso
+// a riposo passava e la testa micro-vibrava (jitter segnalato sui calci #1).
+static constexpr float kDeadband = 0.012f;
 
 // Posizione comandata in gradi, float: i passi sotto 1 grado si accumulano
 // invece di essere troncati a zero.

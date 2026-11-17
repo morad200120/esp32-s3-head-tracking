@@ -39,10 +39,10 @@ SMOOTH = 0.25          # REATTIVO: EMA 0.25, valore validato (0.2 non provato). 
                       # in 2 frame. Piu' basso = piu' rumore ma tracking istantaneo.
 DEADBAND = 0.0        # la zona morta morbida sta SOLO nel firmware (kDeadband): due
                       # soglie in serie si sommavano e lasciavano ~2.5 gradi di errore
-LEAD_S = 0.12         # ANTICIPO 0.12 s, validato (0.15 non provato; era 0.06) per compensare
-                      # ritardo camera+rilevamento+seriale+servo (~200 ms misurati).
-                      # Con guadagno adattivo la testa accelera piu' forte: anticipo
-                      # piu' alto evita che resti indietro. Ridurre se sorpassa troppo.
+LEAD_S = 0.08         # ANTICIPO 0.08 s (era 0.12): l'anticipo deriva l'errore e
+                      # la derivata AMPLIFICA il tremolio del naso -> jitter a
+                      # riposo segnalato sui calci. 0.08 bilancia ritardo totale
+                      # (~150-200 ms) senza amplificare il rumore.
 FPS_MIN = 55          # sotto questo la finestra avvisa (la camera da' 60)
 KICK_AMP = 0.25       # ampiezza del calcio di prova (errore finto, ~10 gradi di FOV)
 KICK_S = 0.2          # durata del calcio
