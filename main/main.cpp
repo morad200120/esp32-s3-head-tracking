@@ -13,8 +13,8 @@
 // come riga "D <dx> <dy>"; qui un loop a 50 Hz muove i due servi per annullarlo.
 // La camera e' montata SULLA TESTA: l'errore e' sempre relativo alla posizione
 // attuale, quindi la legge e' incrementale (vedi control_task).
-// Protocollo: PC->ESP "D dx dy" | "C"; ESP->PC "E ..." eco, "S ..." al cambio
-// stato TRK/HOLD, "X ..." diagnostica a 1 Hz.
+// Protocollo: PC->ESP "D dx dy" (nessuna risposta) | "C" (risponde "E center");
+// ESP->PC "S ..." al cambio stato TRK/HOLD, "X ..." diagnostica a 1 Hz.
 static const char *TAG = "main";
 
 // Calibrazioni servo MG996R: PROVVISORIE (range tipico 500-2500 us). Centri e
@@ -29,12 +29,17 @@ static constexpr uint8_t kTiltChannel = 15;
 static constexpr int kPanSign = -1;
 static constexpr int kTiltSign = -1;
 // Gradi per tick (50 Hz) a errore pieno (|d|=1); l'avanzamento e' proporzionale
-// all'errore. Es. pan a d=0.5: 0.7 gradi/tick = 35 gradi/s. Se sfora o oscilla:
-// abbassare; se e' lento: alzare. Il servo e' comunque limitato dallo slew
-// (set_slew in app_main): oltre quella velocita' il comando corre avanti.
-static constexpr float kPanDegPerTick = 1.4f;
-static constexpr float kTiltDegPerTick = 0.9f;
-static constexpr float kDeadband = 0.05f;    // zona morta
+// all'errore. Es. pan a d=0.5: 1.25 gradi/tick = 62 gradi/s. Il tilt e' 0.75 x il
+// pan: dx e' normalizzato sulla meta' larghezza (320 px) e dy sulla meta' altezza
+// (240 px), quindi a pari passo il tilt avrebbe un guadagno d'anello 1.33 volte
+// piu' alto e i due assi non convergerebbero insieme. Se sfora: abbassare
+// ENTRAMBI mantenendo il rapporto; se e' lento: alzarli.
+static constexpr float kPanDegPerTick = 2.5f;
+static constexpr float kTiltDegPerTick = 1.9f;
+// Zona morta MORBIDA: si sottrae dall'errore invece di azzerarlo sotto soglia.
+// Con la soglia rigida l'errore saltava da 0 a ~soglia: scatti e "caccia" ai
+// bordi. 0.015 ~ 0.6 gradi, circa il doppio del rumore del naso a riposo.
+static constexpr float kDeadband = 0.015f;
 
 // Posizione comandata in gradi, float: i passi sotto 1 grado si accumulano
 // invece di essere troncati a zero.
@@ -73,7 +78,9 @@ static int cmd_d(int argc, char **argv)
     s_dx = dx;
     s_dy = dy;
     s_lastMsg = xTaskGetTickCount();
-    printf("E %.3f %.3f\n", (double)dx, (double)dy);
+    // Nessuna eco: il PC invia a 60 Hz e ogni risposta (~38 byte con il prompt)
+    // occupava il 19% della linea a 115200 baud, con printf nel task della REPL.
+    // A mano si vede l'effetto con S o con la riga X a 1 Hz.
     return 0;
 }
 
@@ -145,9 +152,9 @@ static void control_task(void *)
             if (dy > 1.0f) dy = 1.0f;
             if (dy < -1.0f) dy = -1.0f;
 
-            // Deadband
-            if (fabsf(dx) < kDeadband) dx = 0.0f;
-            if (fabsf(dy) < kDeadband) dy = 0.0f;
+            // Deadband morbida: |e| ridotto di kDeadband, 0 sotto la soglia
+            if (fabsf(dx) <= kDeadband) dx = 0.0f; else dx -= copysignf(kDeadband, dx);
+            if (fabsf(dy) <= kDeadband) dy = 0.0f; else dy -= copysignf(kDeadband, dy);
 
             // Legge INCREMENTALE: si avanza di errore*passo a ogni tick finche'
             // l'errore si annulla. Con la legge assoluta (90 + errore*range) la
@@ -160,8 +167,8 @@ static void control_task(void *)
             if (s_cmd_tilt < 0.0f) s_cmd_tilt = 0.0f;
             if (s_cmd_tilt > 180.0f) s_cmd_tilt = 180.0f;
 
-            s_pan->set_target((int)lroundf(s_cmd_pan));
-            s_tilt->set_target((int)lroundf(s_cmd_tilt));
+            s_pan->set_target(s_cmd_pan);
+            s_tilt->set_target(s_cmd_tilt);
         } else {
             stato = "HOLD";
             s_dx = 0.0f;
@@ -199,8 +206,12 @@ extern "C" void app_main(void)
 
     s_pan = new Servo(s_driver, kPanChannel, kCalPan);
     s_tilt = new Servo(s_driver, kTiltChannel, kCalTilt);
-    s_pan->set_slew(10.0f);
-    s_tilt->set_slew(10.0f);
+    // 40 us/tick a 50 Hz = 2000 us/s ~ 180 gradi/s (11 us per grado). Deve stare
+    // sopra la velocita' massima comandata (pan 2.5 gradi/tick = 125 gradi/s): se
+    // lo slew e' piu' lento del comando, il bersaglio corre avanti al servo e
+    // sfora. Il MG996R dichiara ~350 gradi/s a vuoto, con la torretta non misurato.
+    s_pan->set_slew(40.0f);
+    s_tilt->set_slew(40.0f);
     s_pan->center();
     s_tilt->center();
 
