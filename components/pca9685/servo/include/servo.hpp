@@ -24,7 +24,9 @@ public:
 
     // Movimento controllato: fisso il bersaglio, poi tick() — chiamato a 50 Hz —
     // avvicina la posizione di al massimo slew_ microsecondi per passo.
-    void set_target(int degrees);
+    // float: il bersaglio non si quantizza al grado (1 grado ~ 11 us, il
+    // PCA9685 risolve 4.88 us): la precisione del loop arriva fino al servo.
+    void set_target(float degrees);
     void tick();
     int target() const;
     int position() const;
@@ -40,9 +42,9 @@ public:
 private:
     // Mappe lineari a due tratti (0-90 <-> min..centro, 90-180 <-> centro..max):
     // onorano il centro reale, che quasi mai sta a metà del campo.
-    uint16_t degrees_to_us(int degrees) const;
+    uint16_t degrees_to_us(float degrees) const;
     int us_to_degrees(uint16_t us) const;
-    static int clamp(int degrees);
+    static float clamp(float degrees);
 
     PCAController &pca;
     uint8_t channel_;
@@ -52,7 +54,9 @@ private:
     uint16_t target_us_;  // dove sto andando, µs
     float slew_;
 
-    // Passo minimo trasmesso: sotto i ~10 µs l'MG996R non sente (deadband),
-    // accumula e scatta. Avanzo fino, trasmetto a gruppetti sopra soglia.
-    static constexpr float kMinStepUs = 10.0f;
+    // Passo minimo trasmesso. Il PCA9685 a 50 Hz risolve 4.88 us (20000/4096):
+    // sotto quel valore l'impulso non cambia nemmeno. Con 6 us i movimenti
+    // lenti uscivano a gruppetti (scatti); a 4 us si trasmette ogni volta che il
+    // valore quantizzato puo' cambiare. Se il servo vibra da fermo: rialzare.
+    static constexpr float kMinStepUs = 4.0f;
 };

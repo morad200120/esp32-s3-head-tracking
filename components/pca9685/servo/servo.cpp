@@ -25,13 +25,13 @@ esp_err_t Servo::center()
 
 esp_err_t Servo::write(int degrees)
 {
-    target_us_ = degrees_to_us(clamp(degrees));
+    target_us_ = degrees_to_us(clamp((float)degrees));
     pos_us_ = target_us_;
     sent_us_ = pos_us_;
     return pca.set_pulse_us(channel_, target_us_);
 }
 
-void Servo::set_target(int degrees)
+void Servo::set_target(float degrees)
 {
     target_us_ = degrees_to_us(clamp(degrees));
 }
@@ -73,24 +73,25 @@ int Servo::position() const
     return us_to_degrees((uint16_t)pos_us_);
 }
 
-int Servo::clamp(int degrees)
+float Servo::clamp(float degrees)
 {
-    if (degrees < 0) {
-        return 0;
+    if (degrees < 0.0f) {
+        return 0.0f;
     }
-    if (degrees > 180) {
-        return 180;
+    if (degrees > 180.0f) {
+        return 180.0f;
     }
     return degrees;
 }
 
-// Moltiplica PRIMA di dividere: la divisione intera tronca (lezione di T2).
-uint16_t Servo::degrees_to_us(int degrees) const
+// Moltiplica PRIMA di dividere (lezione di T2); ora in float e arrotondato:
+// 1 grado ~ 11 us, quindi il grado intero buttava via fino a 11 us di precisione.
+uint16_t Servo::degrees_to_us(float degrees) const
 {
-    if (degrees <= 90) {
-        return cal_.min_us + degrees * (cal_.center_us - cal_.min_us) / 90;
+    if (degrees <= 90.0f) {
+        return (uint16_t)lroundf(cal_.min_us + degrees * (cal_.center_us - cal_.min_us) / 90.0f);
     }
-    return cal_.center_us + (degrees - 90) * (cal_.max_us - cal_.center_us) / 90;
+    return (uint16_t)lroundf(cal_.center_us + (degrees - 90.0f) * (cal_.max_us - cal_.center_us) / 90.0f);
 }
 
 // Inversa della mappa, per lo stato: da µs riporta i gradi (due tratti).
