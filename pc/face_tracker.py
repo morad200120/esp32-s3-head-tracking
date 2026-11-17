@@ -282,22 +282,21 @@ def main() -> None:
                 cv2.circle(frame, px_nose, 4, colore_naso, -1)
                 cv2.circle(frame, px_nose, 8, colore_naso, 1)
 
-                # Linea naso->centro con la distanza a meta': il "quanto manca".
-                # px = distanza fisica nell'immagine; e = modulo dell'errore
-                # normalizzato (0 = centrato, 1 = bordo).
+                # Linea naso->centro: SOLO geometria sulla faccia. Tutti i
+                # numeri vivono impilati in basso a sinistra (angolo fisso),
+                # mai sopra il volto.
                 cv2.line(frame, (w // 2, h // 2), px_nose, colore_naso, 1)
                 dist_px = ((nx - w / 2) ** 2 + (ny - h / 2) ** 2) ** 0.5
                 err_mod = (smooth_dx ** 2 + smooth_dy ** 2) ** 0.5
-                cv2.putText(frame, f"d {dist_px:.0f}px  e {err_mod:.2f}",
-                            ((w // 2 + px_nose[0]) // 2 - 45,
-                             (h // 2 + px_nose[1]) // 2 - 8),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.55, colore_naso, 1)
 
                 cv2.rectangle(frame, (bb.origin_x, bb.origin_y),
                               (bb.origin_x + bb.width, bb.origin_y + bb.height),
                               (0, 255, 0), 1)
+                # i numeri in basso a sinistra, impilati: mai sul volto
                 cv2.putText(frame, f"dx {dx:+.2f} dy {dy:+.2f} conf {score:.2f}",
-                            (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
+                            (10, h - 56), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 1)
+                cv2.putText(frame, f"d {dist_px:.0f}px  e {err_mod:.2f}",
+                            (10, h - 34), cv2.FONT_HERSHEY_SIMPLEX, 0.6, colore_naso, 1)
 
                 now = time.time()
                 if ser and (now - last_send) >= 1.0 / SEND_HZ:
@@ -348,10 +347,10 @@ def main() -> None:
         # Si guardano i frame DISTINTI: la camera puo' consegnare 60 letture/s
         # ripetendo lo stesso frame (misurato con esposizione lunga).
         if fps_real and fps_real < FPS_MIN:
-            cv2.putText(frame, f"FPS BASSI ({fps_real:.0f} distinti): luce, carico PC o camera", (10, h - 40),
+            cv2.putText(frame, f"FPS BASSI ({fps_real:.0f} distinti): luce, carico PC o camera", (10, 30),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
         if lum < LUM_MIN:
-            cv2.putText(frame, f"TROPPO SCURO (lum {lum:.0f}): serve piu' luce", (10, h - 68),
+            cv2.putText(frame, f"TROPPO SCURO (lum {lum:.0f}): serve piu' luce", (10, 58),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 165, 255), 2)
 
         cv2.imshow("head tracking - Q per uscire", frame)
