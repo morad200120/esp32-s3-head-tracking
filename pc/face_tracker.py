@@ -104,6 +104,7 @@ def main() -> None:
         if e == cv2.EVENT_LBUTTONDOWN else None)
 
     last_nose = None     # (px) il naso seguito: da' la continuita'
+    lost_since = None    # da quando la faccia manca (per la grazia)
     seen = 0             # frame consecutivi con faccia (prova di acquisizione)
     kick_until = 0.0
     kick_axis = "x"
@@ -148,11 +149,20 @@ def main() -> None:
         if tracked is None:
             if not cand:
                 top_text = top_text or "no face"
-                last_nose = None
-                stab.reset()
+                # GRAZIA: la selezione sopravvive mezzo secondo agli sfarfallii
+                # di un frame (fiducia che cala per un istante). Senza, TAB e
+                # CLIC morivano al primo singhiozzo e la regola "la piu'
+                # grande" riportava la selezione sulla faccia originale.
+                t_lost = time.perf_counter()
+                if lost_since is None:
+                    lost_since = t_lost
+                if t_lost - lost_since > config.LOST_GRACE_S:
+                    last_nose = None       # persa davvero: si riparte dalla piu' grande
+                    stab.reset()
                 if log_f:
-                    log_f.write(f"{time.perf_counter() - t_start:.4f},0,,,,,\n")
+                    log_f.write(f"{t_lost - t_start:.4f},0,,,,,\n")
         else:
+            lost_since = None
             last_nose = (tracked.nose_x, tracked.nose_y)
             face = tracked
             dx_raw = 2.0 * face.nose_x / w - 1.0

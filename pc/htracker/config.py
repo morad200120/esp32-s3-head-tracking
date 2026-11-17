@@ -28,6 +28,9 @@ ACQ_FRAMES = 4       # frame CONSECUTIVI per acquisire: i fantasmi di YuNet
                      # durano un istante, una faccia vera resta (~70 ms)
 ACQ_CONF = 0.7       # per ACQUISIRE serve piu' fiducia che per mantenere
 ACQ_FACE_H = 0.07    # e una faccia piu' grande (~34 px): fuori cerca, vicino tiene
+LOST_GRACE_S = 0.5   # grazia alla perdita: la selezione (anche scelta con TAB
+                     # o CLIC) sopravvive mezzo secondo di sfarfallii; solo
+                     # dopo si torna alla regola della faccia piu' grande
 
 # --- stabilizzazione del naso (anti-jitter) ---
 MEDIAN_N = 5         # mediana sulle ultime misure grezze: ammazza i salti
