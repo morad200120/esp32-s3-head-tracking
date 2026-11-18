@@ -11,16 +11,24 @@
 class HeadTracker {
 public:
     // Tutte le tarature del controllore in un posto (gradi per tick a 50 Hz).
-    // I default sono quelli tarati sui calci 2026-11-17.
+    //
+    // La legge di controllo usa un PROFILO ESPONENZIALE + SMORZAMENTO DERIVATIVO:
+    //   gain = max_gain * (1 - exp(-|errore| / tau))     — profilo, mai uno scalo
+    //   se l'errore sta CALANDO (testa che arriva): gain *= freno          — damping
+    //
+    // Il profilo esponenziale sostituisce la vecchia coppia soglia+boost:
+    // niente discontinuita' al cambio di regime, decelerazione continua.
+    // Lo smorzamento derivativo guarda la VELOCITA' dell'errore: se la testa
+    // sta arrivando veloce, frena PRIMA di superare il bersaglio.
     struct Tuning {
         int pan_sign = -1;             // -1 se il pan gira al contrario
         int tilt_sign = -1;
-        float pan_base = 3.5f;         // guadagno sotto soglia
-        float pan_boost = 3.5f;        // guadagno extra oltre la soglia
-        float tilt_base = 2.6f;
-        float tilt_boost = 2.5f;
-        float error_threshold = 0.15f; // sotto (~6 gradi FOV): guadagno base
-        float error_saturation = 0.5f; // TAPPO: oltre, il guadagno non cresce
+        float max_gain = 5.0f;         // guadagno a errore pieno (gradi/tick)
+        float tau = 0.10f;             // costante di tempo del profilo (unita'
+                                       // di errore): piu' piccola = piu' aggressiva
+        float damping = 0.3f;          // smorzamento derivativo: 0 = nessun freno,
+                                       // 0.3 = a 3.3 errori/s il freno e' pieno
+        float min_brake = 0.10f;       // il freno non scende sotto questo (10%)
         float deadband = 0.012f;       // zona morta con isteresi (~0,5 gradi)
         int fresh_ms = 50;             // piu' vecchio: non si integra piu'
         int silence_ms = 500;          // oltre: HOLD
@@ -31,18 +39,12 @@ public:
     };
 
     HeadTracker(Servo &pan, Servo &tilt, const Tuning &tuning);
-    HeadTracker(Servo &pan, Servo &tilt);   // tarature di default (calci 17/11)
+    HeadTracker(Servo &pan, Servo &tilt);
 
-    // Dal canale seriale: nuovo errore normalizzato [-1,1] ( gia' clampato).
     void on_error(float dx, float dy);
-    // Dal canale seriale: comando "torna al centro" (e resta ci finche'
-    // non arriva un nuovo errore).
     void on_center();
-
-    // Un passo del loop a 50 Hz: transizioni di stato + comando ai servi.
     void tick();
 
-    // Diagnostica per chi stampa (task di controllo): stato e posizioni.
     const char *state() const { return state_; }
     int pan_deg() const { return pan_.position(); }
     int tilt_deg() const { return tilt_.position(); }
@@ -56,15 +58,17 @@ private:
     Servo &tilt_;
     const Tuning t_;
 
-    float cmd_pan_ = 90.0f;    // posizione comandata, gradi float (micro-passi)
+    float cmd_pan_ = 90.0f;
     float cmd_tilt_ = 90.0f;
-    float search_pos_ = 90.0f; // posizione dello sweep in SEARCH
+    float search_pos_ = 90.0f;
     int8_t search_dir_ = 1;
-    bool locked_pan_ = false;  // isteresi della zona morta, per asse
+    bool locked_pan_ = false;
     bool locked_tilt_ = false;
 
-    // Scritti da on_error/on_center (seriale), letti da tick (task): float e
-    // orari scritti interi, racing benigno.
+    // Per lo smorzamento derivativo: l'errore del tick precedente
+    float prev_dx_ = 0.0f;
+    float prev_dy_ = 0.0f;
+
     volatile float dx_ = 0.0f;
     volatile float dy_ = 0.0f;
     volatile TickType_t last_msg_ = 0;
