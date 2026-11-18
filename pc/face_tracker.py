@@ -12,8 +12,8 @@ Uso:
     python face_tracker.py --camera 0       # scegli la webcam
     python face_tracker.py --log g.csv      # registra per tools/analizza_calci.py
 
-Tasti: Q esci · X/Y calcio di prova · TAB scorri le facce · CLIC seleziona ·
-F schermo intero.
+Tasti: SPAZIO arm/disarm · ESC halt (disarm+centro) · F schermo intero ·
+TAB scorri le facce · CLIC seleziona · X/Y calcio di prova · Q esci.
 La qualita' del video dipende dalla RISOLUZIONE DI CATTURA (--width/--height,
 default 1280x720): la finestra la scala, non la migliora.
 Chiudi il monitor ESP-IDF prima di usare --port (la COM non si condivide).
@@ -97,6 +97,7 @@ def main() -> None:
 
     clicks: list[tuple[int, int]] = []   # clic pendenti dalla finestra
     fullscreen = False
+    armed = False                           # parte DISARMATO: SPAZIO per armare
     cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)   # ridimensionabile: F = intero
     cv2.setMouseCallback(
         WINDOW, lambda e, x, y, f, p: clicks.append((x, y))
@@ -231,12 +232,24 @@ def main() -> None:
                     dx=hud_dx, dy=hud_dy, dist_px=hud_dist, err_mod=hud_err,
                     conf=hud_conf, n_faces=len(cand) if cand else 0,
                     face_seen=hud_conf > 0.0)
-        draw_alerts(frame, stats, top_text)
+        draw_alerts(frame, stats, top_text, armed=armed)
         cv2.imshow(WINDOW, frame)
 
         key = cv2.pollKey() & 0xFF
         if key == ord("q"):
             break
+        if key == ord(" "):                        # SPAZIO: arm/disarm
+            armed = not armed
+            if link:
+                link._ser.write(b"A\n")
+                link._ser.flush()
+            print("ARMATO" if armed else "DISARMATO")
+        if key == 27:                              # ESC: halt (disarm + centro)
+            armed = False
+            if link:
+                link._ser.write(b"H\n")
+                link._ser.flush()
+            print("HALT — disarmato e centrato")
         if key == ord("f"):                         # F: schermo intero
             fullscreen = not fullscreen
             cv2.setWindowProperty(WINDOW, cv2.WND_PROP_FULLSCREEN,

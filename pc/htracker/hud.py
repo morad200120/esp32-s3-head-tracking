@@ -108,8 +108,8 @@ def draw_footer(frame, stats, dx: float, dy: float, dist_px: float,
     _txt(frame, w - 150, base + 84, f"facce {n_faces}")
 
 
-def draw_alerts(frame, stats, top_text: str = "") -> None:
-    """In alto a sinistra: gli avvisi (solo se serve) e lo stato dell'aggancio."""
+def draw_alerts(frame, stats, top_text: str = "", armed: bool = True) -> None:
+    """In alto: avvisi (se servono), stato aggancio, e ARM/DISARM ben visibile."""
     if stats.fps_low:
         cv2.putText(frame,
                     f"FPS BASSI ({stats.distinct:.0f} distinti): luce, carico PC o camera",
@@ -120,3 +120,12 @@ def draw_alerts(frame, stats, top_text: str = "") -> None:
     if top_text:
         cv2.putText(frame, top_text, (10, 86),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.7, COL_OTHER, 2)
+    # Stato ARM/DISARM: bordo colorato + scritta in alto a destra
+    h, w = frame.shape[:2]
+    col = COL_TRACKED if armed else COL_OFF
+    spessore = 2 if armed else 6
+    cv2.rectangle(frame, (0, 0), (w - 1, h - 1), col, spessore)
+    label = "ARMED" if armed else "DISARMED"
+    (tw, _), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.9, 2)
+    cv2.putText(frame, label, (w - tw - 16, 36),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.9, col, 2)

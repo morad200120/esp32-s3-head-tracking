@@ -34,8 +34,28 @@ void HeadTracker::on_center()
     last_msg_ = xTaskGetTickCount();
 }
 
+void HeadTracker::on_halt()
+{
+    armed_ = false;
+    dx_ = 0.0f;
+    dy_ = 0.0f;
+    cmd_pan_ = 90.0f;
+    cmd_tilt_ = 90.0f;
+    pan_.set_target(90);
+    tilt_.set_target(90);
+}
+
 void HeadTracker::tick()
 {
+    // DISARMATO: i servi completano l'ultimo movimento e si fermano.
+    // Niente controllo, niente search: l'utente ha detto "fermo".
+    if (!armed_) {
+        state_ = "DISARMED";
+        pan_.tick();
+        tilt_.tick();
+        return;
+    }
+
     const TickType_t now = xTaskGetTickCount();
 
     if (center_cmd_) {

@@ -46,6 +46,24 @@ static int cmd_s(int argc, char **argv)
     return 0;
 }
 
+static int cmd_a(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    s_tracker->on_arm();
+    printf("E %s\n", s_tracker->armed() ? "armed" : "disarmed");
+    return 0;
+}
+
+static int cmd_h(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    s_tracker->on_halt();
+    printf("E halted\n");
+    return 0;
+}
+
 // -Werror: tutti e 7 i campi di esp_console_cmd_t vanno inizializzati.
 static void register_command(const char *name, const char *help,
                              esp_console_cmd_func_t fn)
@@ -77,6 +95,8 @@ void console_start(HeadTracker &tracker)
     register_command("D", "D <dx> <dy>: errore normalizzato [-1,1] (anche dal PC)", &cmd_d);
     register_command("C", "C: torna al centro", &cmd_c);
     register_command("S", "S: posizione attuale di pan e tilt", &cmd_s);
+    register_command("A", "A: arm/disarm (il sistema parte disarmato)", &cmd_a);
+    register_command("H", "H: halt — disarm + torna al centro", &cmd_h);
 
     ESP_ERROR_CHECK(esp_console_start_repl(repl));
 }

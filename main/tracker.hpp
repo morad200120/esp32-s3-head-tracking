@@ -42,6 +42,12 @@ public:
     void on_center();
     void tick();
 
+    // Arm/disarm: il sistema parte DISARMATO. Armato = insegue; disarmato
+    // = i servi restano dove sono (completano l'ultimo movimento e si fermano).
+    void on_arm() { armed_ = !armed_; }
+    void on_halt();   // disarm + torna al centro
+    bool armed() const { return armed_; }
+
     const char *state() const { return state_; }
     int pan_deg() const { return pan_.position(); }
     int tilt_deg() const { return tilt_.position(); }
@@ -63,6 +69,7 @@ private:
     volatile float dy_ = 0.0f;
     volatile TickType_t last_msg_ = 0;
     volatile bool center_cmd_ = false;
+    volatile bool armed_ = false;     // parte DISARMATO: si arma con "A"
 
-    const char *state_ = "HOLD";
+    const char *state_ = "DISARMED";
 };
