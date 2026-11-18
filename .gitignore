@@ -29,6 +29,8 @@ build/
 *.bin
 *.elf
 *.map
+# ...tranne il firmware pre-compilato per la demo (kit portabile)
+!firmware/*.bin
 # Generated in build directory
 flasher_args.json
 sdkconfig.old
