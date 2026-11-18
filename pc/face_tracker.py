@@ -102,7 +102,13 @@ def main() -> None:
         WINDOW, lambda e, x, y, f, p: clicks.append((x, y))
         if e == cv2.EVENT_LBUTTONDOWN else None)
 
-    last_nose = None     # (px) il naso seguito: da' la continuita'
+    # SELEZIONE A DUE LIVELLI (il punto che rende TAB e CLIC robusti):
+    #   forced_nose = la scelta ESPLICITA dell'utente (TAB o CLIC). Nessuna
+    #     logica del ciclo la tocca: la cancella SOLO il timeout di grazia.
+    #   auto_nose = la continuita' automatica (il naso dell'ultimo tracciato).
+    #     Il ciclo la aggiorna liberamente, ma NON puo' calpestare forced_nose.
+    forced_nose = None   # (px) scelta utente: vince su tutto finche' c'e'
+    auto_nose = None     # (px) continuita' automatica del tracciamento
     lost_since = None    # da quando la faccia manca (per la grazia)
     seen = 0             # frame consecutivi con faccia (prova di acquisizione)
     # valori per il pannello: sopravvivono al frame senza faccia
@@ -127,45 +133,53 @@ def main() -> None:
 
         # --- rilevamento e cancelli dinamici ---
         faces = detector.detect(frame)
-        min_conf, min_h = detector.gates(tracking=last_nose is not None)
+        tracking = forced_nose is not None or auto_nose is not None
+        min_conf, min_h = detector.gates(tracking=tracking)
         cand = [f for f in faces if f.score >= min_conf and f.h >= min_h * h]
 
         top_text = ""
         tracked = None
         if cand:
-            chosen = pick_face(cand, last_nose, clicks, cycle=False)
-            for f in cand:
-                draw_face(frame, f, f is chosen)
-
-            if last_nose is None:
+            if forced_nose is not None:
+                # SCELTA UTENTE (TAB/CLIC): la faccia piu' vicina alla scelta.
+                # Il ciclo NON puo' cambiarla: solo TAB, CLIC o il timeout.
+                chosen = min(cand, key=lambda f: (f.nose_x - forced_nose[0]) ** 2
+                                         + (f.nose_y - forced_nose[1]) ** 2)
+                forced_nose = (chosen.nose_x, chosen.nose_y)  # segue il movimento
+                tracked = chosen             # niente prova di acquisizione
+            elif auto_nose is not None:
+                # CONTINUITA' AUTOMATICA: il piu' vicino all'ultimo tracciato
+                chosen = min(cand, key=lambda f: (f.nose_x - auto_nose[0]) ** 2
+                                         + (f.nose_y - auto_nose[1]) ** 2)
+                tracked = chosen
+            else:
+                # NESSUNA STORIA: la piu' grande, con prova di acquisizione
                 seen += 1
+                chosen = max(cand, key=lambda f: f.w * f.h)
                 if seen < config.ACQ_FRAMES:
                     top_text = f"verifica {seen}/{config.ACQ_FRAMES}"
                 else:
                     tracked = chosen
-            else:
-                tracked = chosen
+            for f in cand:
+                draw_face(frame, f, f is chosen)
         else:
             seen = 0
 
         if tracked is None:
             if not cand:
                 top_text = top_text or "no face"
-                # GRAZIA: la selezione sopravvive mezzo secondo agli sfarfallii
-                # di un frame (fiducia che cala per un istante). Senza, TAB e
-                # CLIC morivano al primo singhiozzo e la regola "la piu'
-                # grande" riportava la selezione sulla faccia originale.
                 t_lost = time.perf_counter()
                 if lost_since is None:
                     lost_since = t_lost
                 if t_lost - lost_since > config.LOST_GRACE_S:
-                    last_nose = None       # persa davvero: si riparte dalla piu' grande
+                    forced_nose = None   # timeout: si riparte in automatico
+                    auto_nose = None
                     stab.reset()
                 if log_f:
                     log_f.write(f"{t_lost - t_start:.4f},0,,,,,\n")
         else:
             lost_since = None
-            last_nose = (tracked.nose_x, tracked.nose_y)
+            auto_nose = (tracked.nose_x, tracked.nose_y)
             face = tracked
             dx_raw = 2.0 * face.nose_x / w - 1.0
             dy_raw = 2.0 * face.nose_y / h - 1.0
@@ -228,16 +242,32 @@ def main() -> None:
             cv2.setWindowProperty(WINDOW, cv2.WND_PROP_FULLSCREEN,
                                   cv2.WINDOW_FULLSCREEN if fullscreen
                                   else cv2.WINDOW_NORMAL)
-        if key == 9 and cand:                       # TAB: scorri le facce
-            nxt = pick_face(cand, last_nose, [], cycle=True)
-            if nxt is not None:
-                last_nose = (nxt.nose_x, nxt.nose_y)   # comando umano: segue
-                seen = config.ACQ_FRAMES                # subito, senza prova
+        if key == 9 and len(cand) > 1:              # TAB: scorri le facce
+            base = forced_nose if forced_nose is not None else auto_nose
+            if base is not None:
+                current = min(cand, key=lambda f: (f.nose_x - base[0]) ** 2
+                                           + (f.nose_y - base[1]) ** 2)
+                idx = cand.index(current)
+                nxt = cand[(idx + 1) % len(cand)]
+            else:
+                nxt = max(cand, key=lambda f: f.w * f.h)  # nessuno: la piu' grande
+            forced_nose = (nxt.nose_x, nxt.nose_y)
+            print(f"TAB -> faccia a ({nxt.nose_x:.0f},{nxt.nose_y:.0f})")
         if key in (ord("x"), ord("y")):
             kick_axis = chr(key)
             kick_until = time.perf_counter() + config.KICK_S
             print(f"calcio {kick_axis} ({config.KICK_AMP:+.2f} "
                   f"per {config.KICK_S:.1f} s) — stai fermo")
+
+        # CLIC: dentro il ciclo, non nella pick_face — scrive direttamente
+        # su forced_nose: il ciclo non puo' calpestarlo.
+        while clicks:
+            cx, cy = clicks.pop(0)
+            for f in cand:
+                if f.contains(cx, cy):
+                    forced_nose = (f.nose_x, f.nose_y)
+                    print(f"CLIC -> faccia a ({f.nose_x:.0f},{f.nose_y:.0f})")
+                    break
 
     cap.release()
     cv2.destroyAllWindows()
