@@ -1,6 +1,6 @@
-# setup-demo.ps1 — setup completo su un PC nuovo, senza ESP-IDF.
-# Richiede solo: Python 3.12+ e Git (per clonare la repo).
-# Tempo: ~3 minuti (solo pip install, niente toolchain da 2 GB).
+# setup-demo.ps1 -- full setup on a new PC, no ESP-IDF needed.
+# Requires: Python 3.12+ and Git (to clone the repo).
+# Time: ~3 minutes (just pip install, no 2GB toolchain).
 
 param(
     [string]$ComPort = "",
@@ -11,51 +11,57 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $root
 
-Write-Host "=== SETUP DEMO — head tracking ===" -ForegroundColor Cyan
+Write-Host "=== DEMO SETUP - head tracking ===" -ForegroundColor Cyan
 
 # --- 1. Python venv ---
-Write-Host "`n[1/4] Ambiente Python..." -ForegroundColor Yellow
+Write-Host ""
+Write-Host "[1/4] Python environment..." -ForegroundColor Yellow
 if (-not (Test-Path "pc\venv")) {
     Push-Location pc
     python -m venv venv
     .\venv\Scripts\pip install -q -r requirements.txt esptool
     Pop-Location
-    Write-Host "  venv creato e dipendenze installate"
+    Write-Host "  venv created, dependencies installed"
 } else {
-    Write-Host "  venv gia' presente (salto)"
+    Write-Host "  venv already exists (skip)"
 }
 
-# --- 2. Verifica firmware ---
-Write-Host "`n[2/4] Firmware pre-compilato..." -ForegroundColor Yellow
+# --- 2. Check firmware ---
+Write-Host ""
+Write-Host "[2/4] Pre-built firmware..." -ForegroundColor Yellow
 $bins = @("firmware\bootloader.bin", "firmware\partition-table.bin", "firmware\esp32-s3.bin")
-$missing = $bins | Where-Object { -not (Test-Path $_ }
-if ($missing) {
-    Write-Host "  ERRORE: mancano $($missing -join ', ')" -ForegroundColor Red
-    Write-Host "  Clona la repo completa o copia i .bin da build/"
+$missing = @($bins | Where-Object { -not (Test-Path $_) })
+if ($missing.Count -gt 0) {
+    Write-Host "  ERROR: missing $($missing -join ', ')" -ForegroundColor Red
+    Write-Host "  Clone the full repo or copy .bin files from build/"
     exit 1
 }
-Write-Host "  3 file .bin presenti ($([math]::Round((Get-Item firmware\esp32-s3.bin).Length/1KB)) KB app)"
+Write-Host "  3 .bin files found"
 
-# --- 3. Flash (se richiesta la porta) ---
-Write-Host "`n[3/4] Flash ESP32..." -ForegroundColor Yellow
+# --- 3. Flash (if port given) ---
+Write-Host ""
+Write-Host "[3/4] Flash ESP32..." -ForegroundColor Yellow
 if ($ComPort) {
     pc\venv\Scripts\python.exe flash.py $ComPort
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "  flash fallito — controlla cavo e porta" -ForegroundColor Red
+        Write-Host "  flash failed - check cable and port" -ForegroundColor Red
         exit 1
     }
 } else {
-    Write-Host "  salto (usa -ComPort COM<N> per flashare ora, o dopo con flash.py)"
+    Write-Host "  skipped (use -ComPort COM<N> to flash now, or later with flash.py)"
 }
 
-# --- 4. Istruzioni per il lancio ---
-Write-Host "`n[4/4] Pronto! Per la demo:" -ForegroundColor Green
-Write-Host "`n  1. Alimentatore 6,0 V / 3 A (uscita spenta), poi accendi"
-Write-Host "  2. CD pc; .\venv\Scripts\activate"
-$camHint = if ($CameraIndex -ge 0) { "--camera $CameraIndex" } else { "--camera 0 (o 1)" }
+# --- 4. Instructions ---
+Write-Host ""
+Write-Host "[4/4] Ready! To run the demo:" -ForegroundColor Green
+Write-Host ""
+Write-Host "  1. Bench PSU 6.0V / 3A (output OFF), then switch ON"
+Write-Host "  2. cd pc; .\venv\Scripts\activate"
+$camHint = if ($CameraIndex -ge 0) { "--camera $CameraIndex" } else { "--camera 0 (or 1)" }
 $comHint = if ($ComPort) { $ComPort } else { "COM<N>" }
 Write-Host "  3. python face_tracker.py $camHint --port $comHint"
-Write-Host "  4. SPAZIO per armare → la testa cerca e segue"
-Write-Host "  5. ESC per fermare tutto"
-Write-Host "`n  In caso di guaio: docs\demo-checklist.md (piano B per ogni scenario)"
+Write-Host "  4. SPACE to arm - the head searches and follows"
+Write-Host "  5. ESC to stop everything"
+Write-Host ""
+Write-Host "  Troubleshooting: docs\demo-checklist.md"
 Write-Host ""
