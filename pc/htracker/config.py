@@ -21,7 +21,12 @@ FPS_MIN = 55         # sotto (frame distinti) la finestra avvisa: la camera da' 
 LUM_MIN = 25         # luminosita' media 0-255 sotto cui la finestra avvisa
 
 # --- rilevamento (YuNet) ---
-MODEL = Path(__file__).resolve().parent.parent / "face_detection_yunet_2023mar.onnx"
+# In un .exe (PyInstaller) i file dati vivono in sys._MEIPASS.
+import sys as _sys
+if getattr(_sys, "frozen", False):
+    MODEL = Path(_sys._MEIPASS) / "face_detection_yunet_2023mar.onnx"
+else:
+    MODEL = Path(__file__).resolve().parent.parent / "face_detection_yunet_2023mar.onnx"
 MIN_CONF = 0.5       # fiducia minima per MANTENERE il lock (0.5 e 0.7 trovano
                      # la faccia fino a ~7% di altezza frame; meno = piu' fantasmi)
 MIN_FACE_H = 0.04    # altezza minima per MANTENERE (~19 px su 480)

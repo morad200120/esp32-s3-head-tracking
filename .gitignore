@@ -98,3 +98,8 @@ Desktop.ini
 # Dati sperimentali dei test (calci/gradini): si rigenerano ad ogni prova
 pc/*.csv
 pc/tools/*.csv
+
+# PyInstaller build artifacts
+dist/
+build/
+*.spec
