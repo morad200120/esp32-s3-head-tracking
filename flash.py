@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
-"""flash.py — flasha l'ESP32-S3 senza ESP-IDF: serve solo Python + esptool.
+"""flash.py -- flasha l'ESP32-S3 senza ESP-IDF: serve solo Python + esptool.
 
 Uso:
     python flash.py COM7              # flasha sulla COM7
     python flash.py --list            # elenca le porte disponibili
 
-I file .bin sono gia' compilati in firmware/ (commit 8ba71f1).
-Se serve ricompilare: vedi SETUP.md (serve ESP-IDF completo).
+Funziona anche come .exe (PyInstaller): i .bin sono inclusi.
 """
 
 import argparse
-import subprocess
 import sys
 from pathlib import Path
 
-FIRMWARE = Path(__file__).resolve().parent / "firmware"
+# Trova i firmware: accanto allo script, o nel bundle PyInstaller
+if getattr(sys, "frozen", False):
+    FIRMWARE = Path(sys._MEIPASS) / "firmware"
+else:
+    FIRMWARE = Path(__file__).resolve().parent / "firmware"
 
-# Indirizzi di flash (fissi per ESP32-S3, partizione factory 1MB)
 FLASH_ARGS = [
     "--chip", "esp32s3",
     "-b", "460800",
@@ -36,9 +37,9 @@ def check_firmware() -> bool:
     bins = ["bootloader.bin", "partition-table.bin", "esp32-s3.bin"]
     for b in bins:
         if not (FIRMWARE / b).exists():
-            print(f"ERRORE: manca firmware/{b}")
+            print(f"ERRORE: manca {FIRMWARE / b}")
             return False
-    print("firmware: OK (3 file .bin presenti)")
+    print("firmware: OK (3 file .bin)")
     return True
 
 
@@ -54,36 +55,43 @@ def list_ports() -> None:
         print("pip install pyserial per elencare le porte")
 
 
+def do_flash(port: str) -> int:
+    """Flasha usando l'API Python di esptool (niente subprocess)."""
+    import esptool
+    argv = ["--port", port] + FLASH_ARGS
+    print(f"flasho su {port}...")
+    try:
+        esptool.main(argv)
+        print("\nflash completato! Riavvia la scheda (bottone EN).")
+        return 0
+    except SystemExit as e:
+        # esptool chiama sys.exit(): cattura e riporta
+        if e.code == 0:
+            print("\nflash completato! Riavvia la scheda (bottone EN).")
+            return 0
+        print(f"\nflash FALLITO (exit {e.code})")
+        return 1
+    except Exception as e:
+        print(f"\nflash FALLITO: {e}")
+        return 1
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Flash ESP32-S3 (kit portabile)")
+    parser = argparse.ArgumentParser(description="Flash ESP32-S3")
     parser.add_argument("port", nargs="?", help="porta COM (es. COM7)")
     parser.add_argument("--list", action="store_true", help="elenca le porte")
     args = parser.parse_args()
 
-    if not check_firmware():
-        sys.exit(1)
-
-    # assicurati che esptool ci sia
-    try:
-        import esptool  # noqa: F401
-    except ImportError:
-        print("installo esptool...")
-        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "esptool"], check=True)
-
     if args.list or not args.port:
         list_ports()
         if not args.port:
-            print("\nuso: python flash.py COM<N>")
+            print("\nuso: flash.exe COM<N>")
         return
 
-    print(f"flasho su {args.port}...")
-    cmd = [sys.executable, "-m", "esptool"] + ["--port", args.port] + FLASH_ARGS
-    result = subprocess.run(cmd)
-    if result.returncode == 0:
-        print("\nflash completato — riavvia la scheda (bottone EN) e premi SPAZIO nel tracker")
-    else:
-        print(f"\nflash FALLITO (exit {result.returncode})")
-        print("controlli: cavo USB dati? porta giusta? driver CP210x installati?")
+    if not check_firmware():
+        sys.exit(1)
+
+    sys.exit(do_flash(args.port))
 
 
 if __name__ == "__main__":
