@@ -2,11 +2,10 @@
 // tracker.hpp — il cervello del head tracking: la legge di controllo e la
 // macchina a stati TRK / HOLD / SEARCH.
 //
-// LEZIONE DEL 18/11 (il sorpasso che non voleva andare via): il problema
-// non era la legge di controllo ma la VELOCITA' rispetto al RITARDO
-// dell'anello visivo (~140ms). A 270 gradi/s la testa percorre 38 gradi
-// prima che la camera possa dirle che e' arrivata. La cura: SLEW LIMITATO
-// a ~80 gradi/s (11 gradi di sorpasso massimo) + P lineare pulita.
+// LEGGE DI CONTROLLO (tarata da Claude, commit cab758a, validata coi calci):
+//   P lineare semplice, deadband morbida, slew 40 us/tick.
+//   Sorpasso pan 13%, assestamento 0.28s (mediana sui calci 17/11).
+//   FUNZIONA: non toccare i guadagni senza ripetere i calci.
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -15,17 +14,20 @@
 
 class HeadTracker {
 public:
-    // Tarature del controllore. Semplici e comprensibili:
-    //   kP       = quanto forte insegue (gradi per tick per unità di errore)
-    //   slew_us  = il LimITE FISICO di velocità del servo (µs/tick)
-    //   deadband = zona morta con isteresi
     struct Tuning {
         int pan_sign = -1;
         int tilt_sign = -1;
-        float kP = 3.0f;               // P lineare: a e=0.5 → 1.5 gradi/tick = 75 gradi/s
-        float kP_tilt = 2.2f;          // tilt piu' dolce (peso della camera)
-        float deadband = 0.012f;       // zona morta con isteresi (~0,5 gradi)
-        int fresh_ms = 50;
+        // Gradi per tick (50 Hz) a errore pieno (|d|=1). Il tilt e' 0.76x il
+        // pan: dy e' normalizzato su meta' ALTEZZA (240 px), quindi a pari
+        // passo avrebbe guadagno d'anello 1.33x piu' alto.
+        float pan_deg_per_tick = 2.5f;
+        float tilt_deg_per_tick = 1.9f;
+        // Deadband MORBIDA: sottrae dalla soglia invece di azzerare sotto.
+        // 0.015 ≈ 0.6 gradi, circa 2x il rumore del naso a riposo.
+        float deadband = 0.015f;
+        // Un errore piu' vecchio non si integra: la testa si ferma subito
+        // invece di proseguire nella stessa direzione.
+        int fresh_ms = 80;
         int silence_ms = 500;
         int search_ms = 4000;
         float search_speed = 0.4f;
@@ -47,7 +49,6 @@ public:
 
 private:
     void apply_control(float dx, float dy);
-    float gate(float error, bool &locked);
 
     Servo &pan_;
     Servo &tilt_;
@@ -57,8 +58,6 @@ private:
     float cmd_tilt_ = 90.0f;
     float search_pos_ = 90.0f;
     int8_t search_dir_ = 1;
-    bool locked_pan_ = false;
-    bool locked_tilt_ = false;
 
     volatile float dx_ = 0.0f;
     volatile float dy_ = 0.0f;

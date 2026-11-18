@@ -1,9 +1,5 @@
-// tracker.cpp — legge di controllo: P lineare + slew limitato.
-//
-// Domenante: il RITARDO dell'anello visivo (~140 ms) rispetto alla velocità
-// fisica della testa. Con slew a ~80 gradi/s, il sorpasso massimo e'
-// 80 × 0.14 = 11 gradi: gestibile dalla P, che lo richiama in ~2 tick.
-// Con slew a 270 gradi/s era 38 gradi: nessuna legge poteva fermarlo.
+// tracker.cpp — legge di controllo: P lineare + deadband morbida.
+// Tarata da Claude (cab758a), validata coi calci: sorpasso pan 13%, 0.28s.
 
 #include "tracker.hpp"
 
@@ -86,15 +82,18 @@ unsigned HeadTracker::msg_age_ms() const
 
 void HeadTracker::apply_control(float dx, float dy)
 {
-    // Zona morta con isteresi (la cura dei micro-scatti, invariata)
-    dx = gate(dx, locked_pan_);
-    dy = gate(dy, locked_tilt_);
+    // Deadband MORBIDA (non rigida con isteresi): |e| ridotto di kDeadband,
+    // 0 sotto la soglia. Con la soglia rigida l'errore saltava da 0 a
+    // ~soglia: scatti e "caccia" ai bordi.
+    if (fabsf(dx) <= t_.deadband) dx = 0.0f;
+    else dx -= copysignf(t_.deadband, dx);
+    if (fabsf(dy) <= t_.deadband) dy = 0.0f;
+    else dy -= copysignf(t_.deadband, dy);
 
-    // P LINEARE PURA: comando = errore × kP (gradi per tick).
-    // La velocità massima la limita il SLEW nel Servo, non la legge:
-    // qui si chiede "dove voglio andare", là si decide "quanto in fretta".
-    cmd_pan_ += t_.pan_sign * dx * t_.kP;
-    cmd_tilt_ += t_.tilt_sign * dy * t_.kP_tilt;
+    // Legge incrementale con accumulatore float: i passi sotto 1 grado si
+    // accumulano invece di essere troncati a zero.
+    cmd_pan_ += t_.pan_sign * dx * t_.pan_deg_per_tick;
+    cmd_tilt_ += t_.tilt_sign * dy * t_.tilt_deg_per_tick;
 
     if (cmd_pan_ < 0.0f) cmd_pan_ = 0.0f;
     if (cmd_pan_ > 180.0f) cmd_pan_ = 180.0f;
@@ -103,20 +102,4 @@ void HeadTracker::apply_control(float dx, float dy)
 
     pan_.set_target((int)cmd_pan_);
     tilt_.set_target((int)cmd_tilt_);
-}
-
-float HeadTracker::gate(float error, bool &locked)
-{
-    if (locked) {
-        if (fabsf(error) > 2.0f * t_.deadband) {
-            locked = false;
-            return error - copysignf(t_.deadband, error);
-        }
-        return 0.0f;
-    }
-    if (fabsf(error) <= t_.deadband) {
-        locked = true;
-        return 0.0f;
-    }
-    return error - copysignf(t_.deadband, error);
 }
