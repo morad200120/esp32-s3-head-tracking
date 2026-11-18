@@ -99,7 +99,8 @@ Desktop.ini
 pc/*.csv
 pc/tools/*.csv
 
-# PyInstaller build artifacts
+# PyInstaller build artifacts (gli exe in release/ si tengono)
 dist/
 build/
 *.spec
+!release/*.exe
