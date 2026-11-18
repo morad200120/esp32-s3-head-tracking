@@ -69,10 +69,14 @@ extern "C" void app_main(void)
 
     s_pan = new Servo(s_driver, kPanChannel, kCalPan);
     s_tilt = new Servo(s_driver, kTiltChannel, kCalTilt);
-    // Slew sopra il comando massimo (~235 gradi/s col tappo): il servo sta
-    // sempre dietro al bersaglio, niente rincorsa ne' sforamento.
-    s_pan->set_slew(60.0f);
-    s_tilt->set_slew(60.0f);
+    // SLEW = la velocità FISICA massima della testa, non la velocità che
+    // vorremmo: con 140ms di ritardo visivo, ogni grado/s in più è un grado
+    // di sorpasso che la camera non può vedere in tempo.
+    // 15 us/tick a 50 Hz = 750 us/s ≈ 68 gradi/s: sorpasso max ≈ 10 gradi,
+    // richiamato dalla P in 2-3 tick. Abbastanza veloce per seguire una
+    // persona alla scrivania, abbastanza lento per non sfrecciare oltre.
+    s_pan->set_slew(15.0f);
+    s_tilt->set_slew(12.0f);   // tilt: camera in cima, piu' inerzia, piu' dolce
     s_pan->center();
     s_tilt->center();
 

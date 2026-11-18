@@ -1,19 +1,9 @@
-// tracker.cpp — la legge di controllo del head tracking.
+// tracker.cpp — legge di controllo: P lineare + slew limitato.
 //
-// VELOCITA' E PRECISIONE INSIEME (la cura del sorpasso nei movimenti veloci):
-//
-//   1. PROFILO ESPONENZIALE: gain = max_gain * (1 - exp(-|e| / tau)).
-//      Lontano il guadagno cresce ASINTOTICAMENTE al massimo (velocita');
-//      vicino decade con pendenza max_gain/tau (precisione). MAI uno scalo
-//      di regime: la transizione e' matematicamente continua.
-//
-//   2. SMORZAMENTO DERIVATIVO: se l'errore sta CALANDO (la testa sta
-//      arrivando), il guadagno viene RIDOTTO proporzionalmente alla velocita'
-//      di avvicinamento. E' il guidatore che guarda quanto manca E quanto
-//      va veloce: se sta per arrivare a 100 km/h al semaforo, frena PRIMA.
-//      Il freno ha un pavimento (min_brake) per non fermarsi mai del tutto.
-//
-// Insieme: veloce quando serve, che frena da solo all'arrivo.
+// Domenante: il RITARDO dell'anello visivo (~140 ms) rispetto alla velocità
+// fisica della testa. Con slew a ~80 gradi/s, il sorpasso massimo e'
+// 80 × 0.14 = 11 gradi: gestibile dalla P, che lo richiama in ~2 tick.
+// Con slew a 270 gradi/s era 38 gradi: nessuna legge poteva fermarlo.
 
 #include "tracker.hpp"
 
@@ -58,8 +48,6 @@ void HeadTracker::tick()
         dy_ = 0.0f;
         cmd_pan_ = 90.0f;
         cmd_tilt_ = 90.0f;
-        prev_dx_ = 0.0f;
-        prev_dy_ = 0.0f;
         pan_.set_target(90);
         tilt_.set_target(90);
     }
@@ -81,14 +69,10 @@ void HeadTracker::tick()
         cmd_pan_ = search_pos_;
         pan_.set_target((int)search_pos_);
         tilt_.set_target(90);
-        prev_dx_ = 0.0f;
-        prev_dy_ = 0.0f;
     } else {
         state_ = "HOLD";
         dx_ = 0.0f;
         dy_ = 0.0f;
-        prev_dx_ = 0.0f;
-        prev_dy_ = 0.0f;
     }
 
     pan_.tick();
@@ -102,51 +86,16 @@ unsigned HeadTracker::msg_age_ms() const
 
 void HeadTracker::apply_control(float dx, float dy)
 {
-    // Zona morta con isteresi (invariata: la cura dei micro-scatti)
+    // Zona morta con isteresi (la cura dei micro-scatti, invariata)
     dx = gate(dx, locked_pan_);
     dy = gate(dy, locked_tilt_);
 
-    // --- 1. PROFILO ESPONENZIALE (velocita' quando serve, precisione vicino) ---
-    // gain = max_gain * (1 - exp(-|e| / tau)):
-    //   |e| >> tau  →  gain ≈ max_gain        (velocita' di crociera)
-    //   |e| ≈ tau   →  gain ≈ max_gain * 0.63 (inizio decelerazione)
-    //   |e| << tau  →  gain ≈ max_gain * |e|/tau  (avvicinamento dolce)
-    // MAI discontinuita': il passaggio e' continuo come una curva, non a scali.
-    const float gain_base = t_.max_gain
-        * (1.0f - expf(-fabsf(dx) / t_.tau));
-    const float gain_base_tilt = t_.max_gain
-        * (1.0f - expf(-fabsf(dy) / t_.tau));
+    // P LINEARE PURA: comando = errore × kP (gradi per tick).
+    // La velocità massima la limita il SLEW nel Servo, non la legge:
+    // qui si chiede "dove voglio andare", là si decide "quanto in fretta".
+    cmd_pan_ += t_.pan_sign * dx * t_.kP;
+    cmd_tilt_ += t_.tilt_sign * dy * t_.kP_tilt;
 
-    // --- 2. SMORZAMENTO DERIVATIVO (frena PRIMA di arrivare) ---
-    // rate = variazione dell'errore per secondo (50 tick/s).
-    // rate < 0 = errore che cala = la testa sta arrivando: FRENA.
-    // rate > 0 = errore che cresce = il bersaglio scappa: non frenare.
-    const float rate_dx = (dx - prev_dx_) * 50.0f;
-    const float rate_dy = (dy - prev_dy_) * 50.0f;
-    prev_dx_ = dx;
-    prev_dy_ = dy;
-
-    float gain_pan = gain_base;
-    float gain_tilt = gain_base_tilt;
-
-    if (rate_dx < 0.0f) {   // il pan sta arrivando
-        float brake = 1.0f + rate_dx * t_.damping;
-        if (brake < t_.min_brake) {
-            brake = t_.min_brake;
-        }
-        gain_pan *= brake;
-    }
-    if (rate_dy < 0.0f) {   // il tilt sta arrivando
-        float brake = 1.0f + rate_dy * t_.damping;
-        if (brake < t_.min_brake) {
-            brake = t_.min_brake;
-        }
-        gain_tilt *= brake;
-    }
-
-    // --- Legge incrementale (invariata) ---
-    cmd_pan_ += t_.pan_sign * dx * gain_pan;
-    cmd_tilt_ += t_.tilt_sign * dy * gain_tilt;
     if (cmd_pan_ < 0.0f) cmd_pan_ = 0.0f;
     if (cmd_pan_ > 180.0f) cmd_pan_ = 180.0f;
     if (cmd_tilt_ < 0.0f) cmd_tilt_ = 0.0f;

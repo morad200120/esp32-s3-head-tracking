@@ -1,7 +1,12 @@
 #pragma once
 // tracker.hpp — il cervello del head tracking: la legge di controllo e la
-// macchina a stati TRK / HOLD / SEARCH. Non sa niente di REPL, seriale o
-// printf: riceve l'errore misurato dal PC e comanda i due Servo.
+// macchina a stati TRK / HOLD / SEARCH.
+//
+// LEZIONE DEL 18/11 (il sorpasso che non voleva andare via): il problema
+// non era la legge di controllo ma la VELOCITA' rispetto al RITARDO
+// dell'anello visivo (~140ms). A 270 gradi/s la testa percorre 38 gradi
+// prima che la camera possa dirle che e' arrivata. La cura: SLEW LIMITATO
+// a ~80 gradi/s (11 gradi di sorpasso massimo) + P lineare pulita.
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -10,31 +15,21 @@
 
 class HeadTracker {
 public:
-    // Tutte le tarature del controllore in un posto (gradi per tick a 50 Hz).
-    //
-    // La legge di controllo usa un PROFILO ESPONENZIALE + SMORZAMENTO DERIVATIVO:
-    //   gain = max_gain * (1 - exp(-|errore| / tau))     — profilo, mai uno scalo
-    //   se l'errore sta CALANDO (testa che arriva): gain *= freno          — damping
-    //
-    // Il profilo esponenziale sostituisce la vecchia coppia soglia+boost:
-    // niente discontinuita' al cambio di regime, decelerazione continua.
-    // Lo smorzamento derivativo guarda la VELOCITA' dell'errore: se la testa
-    // sta arrivando veloce, frena PRIMA di superare il bersaglio.
+    // Tarature del controllore. Semplici e comprensibili:
+    //   kP       = quanto forte insegue (gradi per tick per unità di errore)
+    //   slew_us  = il LimITE FISICO di velocità del servo (µs/tick)
+    //   deadband = zona morta con isteresi
     struct Tuning {
-        int pan_sign = -1;             // -1 se il pan gira al contrario
+        int pan_sign = -1;
         int tilt_sign = -1;
-        float max_gain = 5.0f;         // guadagno a errore pieno (gradi/tick)
-        float tau = 0.10f;             // costante di tempo del profilo (unita'
-                                       // di errore): piu' piccola = piu' aggressiva
-        float damping = 0.3f;          // smorzamento derivativo: 0 = nessun freno,
-                                       // 0.3 = a 3.3 errori/s il freno e' pieno
-        float min_brake = 0.10f;       // il freno non scende sotto questo (10%)
+        float kP = 3.0f;               // P lineare: a e=0.5 → 1.5 gradi/tick = 75 gradi/s
+        float kP_tilt = 2.2f;          // tilt piu' dolce (peso della camera)
         float deadband = 0.012f;       // zona morta con isteresi (~0,5 gradi)
-        int fresh_ms = 50;             // piu' vecchio: non si integra piu'
-        int silence_ms = 500;          // oltre: HOLD
-        int search_ms = 4000;          // oltre: SEARCH (sweep lento)
-        float search_speed = 0.4f;     // gradi per tick (~20 gradi/s)
-        int search_min_deg = 50;       // escursione dello sweep
+        int fresh_ms = 50;
+        int silence_ms = 500;
+        int search_ms = 4000;
+        float search_speed = 0.4f;
+        int search_min_deg = 50;
         int search_max_deg = 130;
     };
 
@@ -64,10 +59,6 @@ private:
     int8_t search_dir_ = 1;
     bool locked_pan_ = false;
     bool locked_tilt_ = false;
-
-    // Per lo smorzamento derivativo: l'errore del tick precedente
-    float prev_dx_ = 0.0f;
-    float prev_dy_ = 0.0f;
 
     volatile float dx_ = 0.0f;
     volatile float dy_ = 0.0f;
