@@ -12,6 +12,9 @@ SEND_HZ = 120        # tetto all'invio: sopra i 60 fps della camera = si invia
                      # ogni tre e il movimento veniva a scatti)
 
 # --- camera e video ---
+# Risoluzione consigliata: 1280x720 — misurati 59 fps e, dettaglio che conta,
+# il rumore NORMALIZZATO del naso si dimezza (1 px su 1280 vale la' meta' che
+# su 640): punto piu' fermo E video piu' bello insieme.
 ROTATE_180 = True    # camera montata a testa in giu': si raddrutta PRIMA del
                      # rilevamento, cosi' video e dx/dy restano coerenti
 FPS_MIN = 55         # sotto (frame distinti) la finestra avvisa: la camera da' 60
@@ -33,11 +36,14 @@ LOST_GRACE_S = 0.5   # grazia alla perdita: la selezione (anche scelta con TAB
                      # dopo si torna alla regola della faccia piu' grande
 
 # --- stabilizzazione del naso (anti-jitter) ---
-MEDIAN_N = 5         # mediana sulle ultime misure grezze: ammazza i salti
-                     # isolati del keypoint prima del filtro
-FILT_MIN = 0.04      # alpha del filtro a RIPOSO: piccolo = punto fermo
+MEDIAN_N = 7         # mediana sulle ultime misure grezze: ammazza i salti
+                     # isolati del keypoint prima del filtro (7: piu' solida
+                     # di 5, costa ~2 frame di ritardo in piu')
+FILT_MIN = 0.02      # alpha del filtro a RIPOSO: piccolo = punto fermo
+                     # (abbassato da 0.04: il tremolio residuo segnalato)
 FILT_MAX = 0.55      # alpha in MOVIMENTO: grande = reattivo
-FILT_SPEED = 0.25    # velocita' (unita'/s) a meta' strada tra i due alpha
+FILT_SPEED = 0.15    # velocita' (unita'/s) a meta' strada: piu' bassa =
+                     # serve piu' velocita' reale prima di aprirsi
 
 # --- centraggio ---
 DEADBAND = 0.012     # zona morta mostrata e applicata all'invio (~0,5 gradi):

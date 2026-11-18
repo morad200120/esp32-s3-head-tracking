@@ -1,22 +1,30 @@
-"""hud.py — il disegno in finestra. Regola: sul volto SOLO geometria
-(punto, cerchi, linea); tutti i numeri impilati in basso a sinistra.
+"""hud.py — il disegno in finestra, stile strumentazione.
+
+Regole: sul volto SOLO geometria (punto, cerchi, linea); i NUMERI vivono nel
+pannello translucido in basso, con barre di errore a zero centrale. Gli avvisi
+stanno in alto e compaiono solo quando c'e' qualcosa che non va.
 """
 
 import cv2
 
 from . import config
 
-COL_TRACKED = (0, 255, 0)       # verde: la faccia seguita / naso centrato
+COL_TRACKED = (0, 255, 0)       # verde: la faccia seguita / asse centrato
 COL_OTHER = (0, 200, 255)       # arancione tenue: le altre facce / verifica
 COL_OFF = (0, 0, 255)           # rosso: naso fuori dalla zona morta
-COL_TEXT = (255, 255, 0)        # giallo: i numeri
-COL_CENTER = (90, 90, 90)       # la croce del centro
-COL_DEADBAND = (200, 200, 200)  # il cerchio della zona morta
+COL_TEXT = (230, 230, 230)      # quasi bianco: i numeri del pannello
+COL_ACCENT = (255, 255, 0)      # giallo: valori attivi (fps, e)
+COL_CENTER = (90, 90, 90)
+COL_DEADBAND = (200, 200, 200)
+COL_PANEL = (30, 30, 30)
+COL_PANEL_EDGE = (80, 80, 80)
 COL_WARN_FPS = (0, 0, 255)
 COL_WARN_LUM = (0, 165, 255)
 
+PANEL_H = 96                    # altezza del pannello metriche, in px
 
-def draw_center_guide(frame) -> None:
+
+def draw_cross(frame) -> None:
     """La croce del centro e il cerchio della zona morta (il bersaglio)."""
     h, w = frame.shape[:2]
     cv2.line(frame, (w // 2, 0), (w // 2, h), COL_CENTER, 1)
@@ -36,23 +44,72 @@ def draw_nose(frame, nose_px, inside_deadband: bool) -> None:
     """Il punto sul naso e la linea al centro: il 'quanto manca'."""
     col = COL_TRACKED if inside_deadband else COL_OFF
     h, w = frame.shape[:2]
-    cv2.circle(frame, nose_px, 4, col, -1)
-    cv2.circle(frame, nose_px, 8, col, 1)
+    cv2.circle(frame, nose_px, 3, col, -1)
+    cv2.circle(frame, nose_px, 9, col, 1)
     cv2.line(frame, (w // 2, h // 2), nose_px, col, 1)
 
 
-def draw_stack(frame, lines: list[tuple[str, tuple]]) -> None:
-    """La pila di informazioni in basso a sinistra: [(testo, colore), ...]
-    nell'ordine dall'alto in basso. Spaziatura generosa: niente sovrapposizioni
-    ne' testo che esce dal bordo quando la finestra viene scalata."""
-    h = frame.shape[0]
-    for i, (txt, col) in enumerate(lines):
-        y = h - 46 - 26 * (len(lines) - 1 - i)
-        cv2.putText(frame, txt, (12, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, col, 2)
+def _panel_bg(frame) -> None:
+    """Il fondo translucido del pannello metriche (in basso, tutta la larghezza)."""
+    h, w = frame.shape[:2]
+    top = h - PANEL_H
+    roi = frame[top:h, :]
+    dark = roi.copy()
+    dark[:] = COL_PANEL
+    cv2.addWeighted(dark, 0.6, roi, 0.4, 0, roi)
+    cv2.line(frame, (0, top), (w, top), COL_PANEL_EDGE, 1)
 
 
-def draw_status(frame, stats, top_text: str = "") -> None:
-    """Gli fps veri (sempre) e gli avvisi (solo quando servono)."""
+def _error_bar(frame, x: int, y: int, width: int, value: float,
+               label: str, inside: bool) -> None:
+    """Barra di errore a zero centrale: il classico indicatore di strumento.
+    value in [-1,1]: a sinistra negativo, a destra positivo, tacca = zero."""
+    cv2.rectangle(frame, (x, y - 8), (x + width, y + 8), (70, 70, 70), 1)
+    mid = x + width // 2
+    cv2.line(frame, (mid, y - 8), (mid, y + 8), (110, 110, 110), 1)
+    span = int(min(abs(value), 1.0) * width / 2)
+    if span > 0:
+        x1, x2 = (mid, mid + span) if value >= 0 else (mid - span, mid)
+        cv2.rectangle(frame, (x1, y - 6), (x2, y + 6),
+                      COL_TRACKED if inside else COL_OTHER, -1)
+    cv2.putText(frame, label, (x, y - 14), cv2.FONT_HERSHEY_SIMPLEX,
+                0.55, COL_TEXT, 1)
+
+
+def _txt(frame, x: int, y: int, s: str, col=COL_TEXT, size=0.55) -> None:
+    cv2.putText(frame, s, (x, y), cv2.FONT_HERSHEY_SIMPLEX, size, col, 1)
+
+
+def draw_footer(frame, stats, dx: float, dy: float, dist_px: float,
+                err_mod: float, conf: float, n_faces: int,
+                face_seen: bool) -> None:
+    """Il pannello metriche: barre dx/dy, distanza/errore, fiducia, fps."""
+    h, w = frame.shape[:2]
+    _panel_bg(frame)
+    base = h - PANEL_H
+
+    # sinistra: le barre di errore
+    _error_bar(frame, 24, base + 34, 300, dx, f"dx {dx:+.2f}",
+               abs(dx) < config.DEADBAND)
+    _error_bar(frame, 24, base + 74, 300, dy, f"dy {dy:+.2f}",
+               abs(dy) < config.DEADBAND)
+
+    # centro: le metriche del naso
+    inside = err_mod < config.DEADBAND
+    _txt(frame, 370, base + 38, f"dist {dist_px:4.0f} px")
+    _txt(frame, 370, base + 62, f"e    {err_mod:4.2f}",
+         COL_TRACKED if inside else COL_ACCENT)
+    _txt(frame, 370, base + 84,
+         f"conf {conf:.2f}" if face_seen else "conf  --")
+
+    # destra: il sistema
+    _txt(frame, w - 150, base + 38, f"{stats.distinct:2.0f} fps", COL_ACCENT)
+    _txt(frame, w - 150, base + 62, f"{w}x{h}")
+    _txt(frame, w - 150, base + 84, f"facce {n_faces}")
+
+
+def draw_alerts(frame, stats, top_text: str = "") -> None:
+    """In alto a sinistra: gli avvisi (solo se serve) e lo stato dell'aggancio."""
     if stats.fps_low:
         cv2.putText(frame,
                     f"FPS BASSI ({stats.distinct:.0f} distinti): luce, carico PC o camera",
@@ -63,5 +120,3 @@ def draw_status(frame, stats, top_text: str = "") -> None:
     if top_text:
         cv2.putText(frame, top_text, (10, 86),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.7, COL_OTHER, 2)
-    cv2.putText(frame, f"{stats.distinct:.0f} fps", (10, frame.shape[0] - 12),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.6, COL_TEXT, 2)

@@ -28,8 +28,7 @@ import serial
 from htracker import config
 from htracker.camera import FrameStats, open_camera
 from htracker.filtering import NoseStabilizer, apply_lead
-from htracker.hud import (COL_OTHER, COL_TEXT, COL_TRACKED, draw_center_guide,
-                          draw_face, draw_nose, draw_stack, draw_status)
+from htracker.hud import draw_alerts, draw_cross, draw_face, draw_footer, draw_nose
 from htracker.serial_link import EspLink
 from htracker.vision import Face, FaceDetector
 
@@ -42,10 +41,10 @@ def parse_args() -> argparse.Namespace:
                         help="COM dell'ESP32 (es. COM7); senza = solo video")
     parser.add_argument("--camera", type=int, default=1,
                         help="indice webcam (default 1 = IMX678)")
-    parser.add_argument("--width", type=int, default=640,
+    parser.add_argument("--width", type=int, default=1280,
                         help="risoluzione di CATTURA (la finestra la scala con F): "
-                             "640x480 (default), 1280x720, 1920x1080")
-    parser.add_argument("--height", type=int, default=480)
+                             "640x480, 1280x720 (default), 1920x1080")
+    parser.add_argument("--height", type=int, default=720)
     parser.add_argument("--log", default=None, metavar="FILE.csv",
                         help="registra per analizza_calci.py")
     return parser.parse_args()
@@ -106,6 +105,9 @@ def main() -> None:
     last_nose = None     # (px) il naso seguito: da' la continuita'
     lost_since = None    # da quando la faccia manca (per la grazia)
     seen = 0             # frame consecutivi con faccia (prova di acquisizione)
+    # valori per il pannello: sopravvivono al frame senza faccia
+    hud_dx = hud_dy = hud_dist = hud_err = 0.0
+    hud_conf = 0.0
     kick_until = 0.0
     kick_axis = "x"
     last_send = 0.0
@@ -121,7 +123,7 @@ def main() -> None:
             frame = cv2.rotate(frame, cv2.ROTATE_180)
         h, w = frame.shape[:2]
         stats.mark(frame)
-        draw_center_guide(frame)
+        draw_cross(frame)
 
         # --- rilevamento e cancelli dinamici ---
         faces = detector.detect(frame)
@@ -191,13 +193,11 @@ def main() -> None:
             nose_px = int(face.nose_x), int(face.nose_y)
             err_mod = (sx ** 2 + sy ** 2) ** 0.5
             draw_nose(frame, nose_px, err_mod < config.DEADBAND)
-            dist_px = ((face.nose_x - w / 2) ** 2
-                       + (face.nose_y - h / 2) ** 2) ** 0.5
-            col = COL_TRACKED if err_mod < config.DEADBAND else COL_TEXT
-            draw_stack(frame, [
-                (f"dx {dx:+.2f} dy {dy:+.2f} conf {face.score:.2f}", COL_TEXT),
-                (f"d {dist_px:.0f}px  e {err_mod:.2f}", col),
-            ])
+            hud_dx, hud_dy = dx, dy
+            hud_err = err_mod
+            hud_conf = face.score
+            hud_dist = ((face.nose_x - w / 2) ** 2
+                        + (face.nose_y - h / 2) ** 2) ** 0.5
 
             # --- invio ---
             if link and (t_now - last_send) >= 1.0 / config.SEND_HZ:
@@ -212,7 +212,12 @@ def main() -> None:
                 if line.startswith(("E", "S")):
                     print(line)
 
-        draw_status(frame, stats, top_text)
+        # --- pannello metriche: sempre presente, con i valori correnti ---
+        draw_footer(frame, stats,
+                    dx=hud_dx, dy=hud_dy, dist_px=hud_dist, err_mod=hud_err,
+                    conf=hud_conf, n_faces=len(cand) if cand else 0,
+                    face_seen=hud_conf > 0.0)
+        draw_alerts(frame, stats, top_text)
         cv2.imshow(WINDOW, frame)
 
         key = cv2.pollKey() & 0xFF
