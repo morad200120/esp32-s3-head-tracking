@@ -1,0 +1,65 @@
+# Head tracker configuration (all keys optional; defaults in htracker/config.py).
+# Change one thing at a time and check with:  python benchmark.py pipeline
+
+camera:
+  index: 0
+  backend: dshow          # dshow | msmf | any. Generic UVC OV9281: DSHOW is the most predictable
+  fourcc: MJPG            # MJPG keeps USB2 bandwidth low; YUY2 1280x800 over USB2 caps at ~10-30 fps
+  width: 1280             # OV9281 native: 1280x800 (also 1280x720, 640x400 on most modules)
+  height: 800
+  fps: 60
+  exposure_mode: manual   # manual | auto | unchanged. AUTO in dim light = long exposure = FPS drop
+  exposure: -7            # DSHOW/MSMF: log2(seconds). -7 = 7.8 ms (ok up to 120 fps), -6 = 15.6 ms (max ~60 fps)
+  gain: null              # raise gain (not exposure) if the image is too dark
+  buffer_size: 1
+  rotate_180: true        # camera mounted upside down
+
+detection:
+  input_width: 640        # YuNet input width; cost ~ pixels. 480 or 320 if processing is the bottleneck
+  score_threshold: 0.6    # mono images give slightly lower YuNet scores than colour
+  min_face_h: 0.04
+
+tracking:
+  confirm_hits: 4         # consecutive confident hits to confirm a new face (~70 ms at 60 fps)
+  confirm_min_score: 0.7
+  lost_s: 0.5             # coast on prediction
+  hibernate_s: 3.0        # then wait, frozen, for the face to come back
+  gate_chi2: 11.34
+  max_center_dist: 1.0
+  max_size_ratio: 1.6
+
+target:
+  release_s: 2.0          # the lock survives this long without seeing its face
+  pick: largest           # largest | center
+
+filter:
+  median_n: 5
+  filt_min: 0.02
+  filt_max: 0.55
+  filt_speed: 0.15
+  lead_s: 0.06
+  lead_zone: 0.25
+  deadband: 0.0           # the ESP32 applies its own soft deadband (0.015)
+  max_step: 0.5
+
+serial:
+  port: null              # e.g. COM7, or pass --port
+  baud: 115200
+  send_hz: 60
+  heartbeat_hz: 10
+  write_timeout_s: 0.05
+  ack_timeout_s: 0.1
+  ack_retries: 5
+  link_timeout_s: 1.0
+  reconnect_s: 1.0
+  command_log: null
+
+display:
+  enabled: true
+  width: 960
+  max_fps: 30
+  debug: false
+
+logging:
+  level: INFO
+  file: null

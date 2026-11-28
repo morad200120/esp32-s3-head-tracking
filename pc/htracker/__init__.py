@@ -1,7 +1,5 @@
-"""htracker — i moduli del face tracker.
+"""htracker - PC side of the head tracker (OV9281 rebuild, see docs/rebuild.md).
 
-Ogni modulo ha una responsabilita': config (tarature), camera (acquisizione),
-vision (rilevamento), filtering (stabilizzazione del naso), serial_link
-(canale con l'ESP32), hud (disegno). L'entry point che li compone e'
-face_tracker.py nella cartella superiore.
+camera (capture thread) -> detection (YuNet) -> tracking (Kalman + Hungarian)
+-> target (ID lock) -> filtering -> servo_controller (serial thread, esp32_protocol).
 """

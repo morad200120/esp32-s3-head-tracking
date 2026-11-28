@@ -74,6 +74,12 @@ esp_err_t PCAController::begin()
 
 esp_err_t PCAController::set_pulse_us(uint8_t channel, uint16_t us)
 {
+    if (dev == nullptr) {
+        return ESP_ERR_INVALID_STATE;       // init() failed: never write to a null handle
+    }
+    if (channel > 15 || us < 500 || us > 2500) {
+        return ESP_ERR_INVALID_ARG;         // last line of defence for the servo
+    }
     uint8_t reg_addr = 0x06 + 4 * channel;  // CH0 -> 0x06, CH1 -> 0x0A, ...
     uint32_t count = us * 4096 / 20000;     // 20 ms = 4096 step -> count = us / 4,88
 

@@ -1,77 +1,80 @@
-"""filtering.py — la stabilizzazione del punto-naso (anti-jitter).
+"""filtering.py — turns the target's nose position into the error sent to the ESP.
 
-Due passi in serie (l'ordine conta):
-  1. MEDIANA mobile sulle misure grezze: i salti isolati del keypoint
-     (1-2 px di rumore) spariscano prima di entrare nel filtro;
-  2. filtro ADATTIVO alla velocita' (One-Euro semplificato): a riposo liscia
-     forte (punto fermo, niente micro-comandi), in movimento segue subito.
+1. median over the last N raw samples (kills isolated keypoint jumps);
+2. speed-adaptive low-pass (simplified One-Euro): smooth at rest, fast in motion;
+3. lead (velocity extrapolation) ONLY in fine centring (|e| < lead_zone);
+4. clamp to [-1, 1], optional deadband, per-frame rate limit, NaN guard.
 
-Espone anche la velocita' dell'errore (per l'anticipo di face_tracker).
+Times come from the FRAME timestamp, not from when the code happens to run, so
+the filter behaves identically regardless of processing jitter.
+The stabiliser is reset whenever the target ID changes: never mix two faces.
 """
 
-import time
+from __future__ import annotations
+
+import math
 from collections import deque
 
-from . import config
+from .config import FilterConfig
 
 
-class NoseStabilizer:
-    def __init__(self) -> None:
-        self._hist_x: deque[float] = deque(maxlen=config.MEDIAN_N)
-        self._hist_y: deque[float] = deque(maxlen=config.MEDIAN_N)
-        self.smooth_x = 0.0
-        self.smooth_y = 0.0
-        self._prev_t: float | None = None
-        self._prev_sx = 0.0
-        self._prev_sy = 0.0
+def _clamp(v: float) -> float:
+    return max(-1.0, min(1.0, v))
+
+
+class ErrorFilter:
+    def __init__(self, cfg: FilterConfig) -> None:
+        self.cfg = cfg
+        self.reset()
 
     def reset(self) -> None:
-        """Alla perdita della faccia: storia e derivata non valgono piu'."""
-        self._hist_x.clear()
-        self._hist_y.clear()
-        self._prev_t = None
+        self._hx: deque[float] = deque(maxlen=self.cfg.median_n)
+        self._hy: deque[float] = deque(maxlen=self.cfg.median_n)
+        self._t: float | None = None
+        self.sx = self.sy = 0.0
+        self._out: tuple[float, float] | None = None
 
-    def update(self, dx_raw: float, dy_raw: float) -> tuple[float, float, float, float]:
-        """Una misura nuova -> (smooth_dx, smooth_dy, vx, vy).
+    def update(self, ex: float, ey: float, t: float) -> tuple[float, float] | None:
+        """Raw error in [-1,1] at frame time t -> filtered error, or None if invalid."""
+        if not (math.isfinite(ex) and math.isfinite(ey)):
+            return None
+        c = self.cfg
+        self._hx.append(_clamp(ex))
+        self._hy.append(_clamp(ey))
+        mx = sorted(self._hx)[len(self._hx) // 2]
+        my = sorted(self._hy)[len(self._hy) // 2]
 
-        Le velocita' valgono 0 dopo una pausa (>0,2 s): la derivata di un
-        buco non ha senso.
-        """
-        self._hist_x.append(dx_raw)
-        self._hist_y.append(dy_raw)
-        sx = sorted(self._hist_x)[len(self._hist_x) // 2]
-        sy = sorted(self._hist_y)[len(self._hist_y) // 2]
-
-        t_now = time.perf_counter()
-        if self._prev_t is not None and 0.0 < t_now - self._prev_t < 0.2:
-            dt = t_now - self._prev_t
-            # alpha cresce con la velocita': fermo = liscio, veloce = reattivo
-            speed = ((sx - self._prev_sx) ** 2 + (sy - self._prev_sy) ** 2) ** 0.5 / dt
-        else:
-            dt = 0.0
-            speed = 0.0
-        alpha = config.FILT_MIN + (config.FILT_MAX - config.FILT_MIN) \
-            * speed / (speed + config.FILT_SPEED)
-        self.smooth_x += alpha * (sx - self.smooth_x)
-        self.smooth_y += alpha * (sy - self.smooth_y)
-
-        if dt > 0.0:
-            vx = (self.smooth_x - self._prev_sx) / dt
-            vy = (self.smooth_y - self._prev_sy) / dt
-        else:
+        if self._t is None or not 0.0 < t - self._t < 0.25:
+            # first sample (or after a gap): start from the measurement
+            self.sx, self.sy = mx, my
             vx = vy = 0.0
-        self._prev_t, self._prev_sx, self._prev_sy = \
-            t_now, self.smooth_x, self.smooth_y
-        return self.smooth_x, self.smooth_y, vx, vy
+        else:
+            dt = t - self._t
+            speed = math.hypot(mx - self.sx, my - self.sy) / dt
+            alpha = c.filt_min + (c.filt_max - c.filt_min) * speed / (speed + c.filt_speed)
+            px, py = self.sx, self.sy
+            self.sx += alpha * (mx - self.sx)
+            self.sy += alpha * (my - self.sy)
+            vx, vy = (self.sx - px) / dt, (self.sy - py) / dt
+        self._t = t
+
+        ox, oy = self.sx, self.sy
+        if math.hypot(ox, oy) < c.lead_zone:
+            ox += c.lead_s * vx
+            oy += c.lead_s * vy
+        ox, oy = _clamp(ox), _clamp(oy)
+        if abs(ox) < c.deadband:
+            ox = 0.0
+        if abs(oy) < c.deadband:
+            oy = 0.0
+        if self._out is not None:
+            px, py = self._out
+            ox = px + max(-c.max_step, min(c.max_step, ox - px))
+            oy = py + max(-c.max_step, min(c.max_step, oy - py))
+        self._out = (ox, oy)
+        return ox, oy
 
 
-def apply_lead(smooth_x: float, smooth_y: float,
-               vx: float, vy: float) -> tuple[float, float]:
-    """Anticipo: comanda dove l'errore SARA' (LEAD_S piu' la sua velocita').
-    Attivo SOLO nel centraggio fine (LEAD_ZONE): a errore grande la velocita'
-    e' per lo' piu' la testa che sta arrivando, e estrapolarla fa sorpassare.
-    """
-    if (smooth_x ** 2 + smooth_y ** 2) ** 0.5 < config.LEAD_ZONE:
-        return (max(-1.0, min(1.0, smooth_x + config.LEAD_S * vx)),
-                max(-1.0, min(1.0, smooth_y + config.LEAD_S * vy)))
-    return max(-1.0, min(1.0, smooth_x)), max(-1.0, min(1.0, smooth_y))
+def nose_to_error(nose_x: float, nose_y: float) -> tuple[float, float]:
+    """Normalised image coordinates [0,1] -> error [-1,1] from the image centre."""
+    return 2.0 * nose_x - 1.0, 2.0 * nose_y - 1.0

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Resetta la camera IMX678 alle impostazioni di default (auto-esposizione)."""
+"""Rimette la camera in auto-esposizione. Scritto per la IMX678 (indice 1, MSMF):
+per la OV9281 adatta indice e backend; il nuovo tracker imposta esposizione da config.yaml."""
 
 import cv2
 import time

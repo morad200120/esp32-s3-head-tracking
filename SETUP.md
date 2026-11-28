@@ -36,7 +36,7 @@ Se builda verde, collega la scheda e:
 
 ```powershell
 # trova la porta COM in Gestione dispositivi → porte COM
-idf.py -p COM<N> flash monitor
+idf.py -p COM<N> flash   # niente monitor: la UART porta frame binari
 ```
 
 Dovresti vedere: `pca.init -> ESP_OK`, `pca.begin -> ESP_OK`, prompt `head>`.
@@ -88,7 +88,7 @@ python face_tracker.py --camera <N> --port COM<N>
 
 | File | Cos'è |
 |---|---|
-| `pc/htracker/config.py` | TUTTE le tarature (gain, deadband, filtri) |
+| `pc/config.yaml` | TUTTE le tarature (camera, tracking, filtri, seriale) — vedi docs/rebuild.md |
 | `main/tracker.hpp` | Tarature del controllore (deg/tick, deadband, slew) |
 | `main/main.cpp` | Calibrazioni e canali dei servi |
 | `pc/camera_probe.py` | Diagnostica camera (fps, formato, backend) |

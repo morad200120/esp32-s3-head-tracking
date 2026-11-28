@@ -1,0 +1,2 @@
+pytest>=8
+ziglang>=0.13   # host C++ compiler for tests/test_firmware_protocol.py

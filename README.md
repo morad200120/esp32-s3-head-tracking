@@ -11,17 +11,20 @@ la faccia; se la perde, la cerca. Demo del 2026-11-22.
 
 ```
 main/                       firmware ESP-IDF (composition root)
-├── tracker.hpp/.cpp        HeadTracker: legge di controllo + stati TRK/HOLD/SEARCH
-├── console.hpp/.cpp        REPL su UART: comandi D/C/S (uomo e Python)
+├── tracker.hpp/.cpp        HeadTracker: legge di controllo + stati, watchdog link
+├── link.hpp/.cpp           UART: frame binari, ACK, STATUS 10 Hz
+├── protocol.hpp/.cpp       codec frame + CRC16 (testato anche su host)
 components/pca9685/         la libreria del chip (riusabile altrove)
 ├── controller/             driver I2C→PWM (PCAController)
 └── servo/                  classe Servo: calibrazione, gradi→µs, slew
 pc/                         il lato PC (percezione)
-├── face_tracker.py         entry point: misura dx,dy del naso e lo invia
-├── htracker/               i moduli: config (tarature), camera, vision (YuNet),
-│                           filtering (mediana + 1-euro), serial_link, hud
-├── tools/                  strumenti di misura: analizza_calci, camera_probe...
-└── requirements.txt
+├── face_tracker.py         entry point (= main.py)
+├── benchmark.py            FPS/latenza per stadio, probe camera, test incroci
+├── config.yaml             TUTTE le tarature (camera, tracking, seriale...)
+├── htracker/               camera, detection, tracking, target, filtering,
+│                           esp32_protocol, servo_controller, pipeline, app, sim
+├── tests/                  pytest (unitari + simulazione senza hardware)
+└── tools/                  analizza_calci, analizza_log, reset_camera
 meccanica/                  CAD e stampati della torretta (collegamenti inclusi)
 docs/
 ├── progetto.md             il quadro completo: obiettivi, architettura, roadmap
@@ -29,10 +32,10 @@ docs/
 └── diagrammi/              schematiche in D2 (architettura, collegamenti, stack)
 ```
 
-## Protocollo (PC ↔ ESP32, 115200, righe ASCII)
+## Protocollo (PC ↔ ESP32, 115200, frame binari con CRC)
 
-- PC → ESP: `D <dx> <dy>` (errore normalizzato [-1,1] del naso) · `C` (centro)
-- ESP → PC: `E ...` eco · `S <pan> <tilt> TRK|HOLD|SEARCH` al cambio · `X ...` diagnostica 1 Hz
+Vedi [docs/protocollo.md](docs/protocollo.md). Rebuild OV9281 (audit, architettura,
+benchmark, validazione, changelog): [docs/rebuild.md](docs/rebuild.md).
 
 ## Tappe
 
@@ -51,6 +54,8 @@ ESP-IDF v6.1 · Python 3.12+ (venv in `pc/venv`).
 
 ```
 idf.py build                          # compila il firmware
-idf.py -p COM7 flash monitor          # flash + monitor (esci con Ctrl+])
-cd pc && python face_tracker.py --camera 0 --port COM7   # la demo
+idf.py -p COM7 flash                  # niente monitor: la UART porta frame binari
+cd pc && python face_tracker.py --port COM7          # la demo (config in config.yaml)
+cd pc && python face_tracker.py --sim --debug        # senza camera ne' ESP32
+cd pc && python -m pytest                            # test
 ```

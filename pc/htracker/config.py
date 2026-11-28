@@ -1,62 +1,192 @@
-"""config.py — TUTTE le tarature del tracker, in un posto solo.
+"""config.py — typed configuration loaded from YAML (default: pc/config.yaml).
 
-Ogni valore ha la sua storia: i commenti dicono cosa muove e da dove viene
-il numero. Cambia una cosa alla volta e guarda cosa succede in finestra.
+Every field has a safe default, so a partial YAML only overrides what it names.
+Unknown keys are an error: a typo must not silently fall back to a default.
 """
 
+from __future__ import annotations
+
+import dataclasses
+import sys
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
-# --- invio all'ESP32 ---
-SEND_HZ = 120        # tetto all'invio: sopra i 60 fps della camera = si invia
-                     # a OGNI frame (a 50: il filtro a 20 ms scartava un frame
-                     # ogni tre e il movimento veniva a scatti)
+import yaml
 
-# --- camera e video ---
-# Risoluzione consigliata: 1280x720 — misurati 59 fps e, dettaglio che conta,
-# il rumore NORMALIZZATO del naso si dimezza (1 px su 1280 vale la' meta' che
-# su 640): punto piu' fermo E video piu' bello insieme.
-ROTATE_180 = True    # camera montata a testa in giu': si raddrutta PRIMA del
-                     # rilevamento, cosi' video e dx/dy restano coerenti
-FPS_MIN = 55         # sotto (frame distinti) la finestra avvisa: la camera da' 60
-LUM_MIN = 25         # luminosita' media 0-255 sotto cui la finestra avvisa
+PC_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+DEFAULT_CONFIG = PC_DIR / "config.yaml"
 
-# --- rilevamento (YuNet) ---
-# In un .exe (PyInstaller) i file dati vivono in sys._MEIPASS.
-import sys as _sys
-if getattr(_sys, "frozen", False):
-    MODEL = Path(_sys._MEIPASS) / "face_detection_yunet_2023mar.onnx"
-else:
-    MODEL = Path(__file__).resolve().parent.parent / "face_detection_yunet_2023mar.onnx"
-MIN_CONF = 0.5       # fiducia minima per MANTENERE il lock (0.5 e 0.7 trovano
-                     # la faccia fino a ~7% di altezza frame; meno = piu' fantasmi)
-MIN_FACE_H = 0.04    # altezza minima per MANTENERE (~19 px su 480)
 
-# --- acquisizione del bersaglio (isteresi di rilevamento) ---
-ACQ_FRAMES = 4       # frame CONSECUTIVI per acquisire: i fantasmi di YuNet
-                     # durano un istante, una faccia vera resta (~70 ms)
-ACQ_CONF = 0.7       # per ACQUISIRE serve piu' fiducia che per mantenere
-ACQ_FACE_H = 0.07    # e una faccia piu' grande (~34 px): fuori cerca, vicino tiene
-LOST_GRACE_S = 0.5   # grazia alla perdita: la selezione (anche scelta con TAB
-                     # o CLIC) sopravvive mezzo secondo di sfarfallii; solo
-                     # dopo si torna alla regola della faccia piu' grande
+@dataclass
+class CameraConfig:
+    index: int = 0
+    backend: str = "dshow"          # dshow | msmf | v4l2 | any
+    fourcc: str = "MJPG"            # MJPG | YUY2 | GREY | "" (driver default)
+    width: int = 1280
+    height: int = 800
+    fps: float = 60.0
+    exposure_mode: str = "manual"   # manual | auto | unchanged
+    exposure: float = -7.0          # Windows: log2(seconds), -7 = 1/128 s
+    gain: float | None = None       # None = leave as is
+    buffer_size: int = 1
+    rotate_180: bool = True
+    open_timeout_s: float = 5.0
+    reconnect_s: float = 2.0
+    show_settings: bool = False     # open the DSHOW driver dialog once at start
 
-# --- stabilizzazione del naso (anti-jitter) ---
-MEDIAN_N = 7         # mediana sulle ultime misure grezze: ammazza i salti
-                     # isolati del keypoint prima del filtro (7: piu' solida
-                     # di 5, costa ~2 frame di ritardo in piu')
-FILT_MIN = 0.02      # alpha del filtro a RIPOSO: piccolo = punto fermo
-                     # (abbassato da 0.04: il tremolio residuo segnalato)
-FILT_MAX = 0.55      # alpha in MOVIMENTO: grande = reattivo
-FILT_SPEED = 0.15    # velocita' (unita'/s) a meta' strada: piu' bassa =
-                     # serve piu' velocita' reale prima di aprirsi
 
-# --- centraggio ---
-DEADBAND = 0.012     # zona morta mostrata e applicata all'invio (~0,5 gradi):
-                     # dentro, l'errore inviato vale zero
-LEAD_S = 0.06        # ANTICIPO, SOLO per il centraggio fine: a errore grande
-                     # estrapolare la velocita' = ordinare di arrivare oltre
-LEAD_ZONE = 0.25     # sotto questo errore l'anticipo agisce; sopra, mai
+@dataclass
+class DetectionConfig:
+    model: str = "face_detection_yunet_2023mar.onnx"
+    input_width: int = 640          # frames are downscaled to this width first
+    score_threshold: float = 0.6
+    nms_threshold: float = 0.3
+    top_k: int = 50
+    min_face_h: float = 0.04        # fraction of the frame height
 
-# --- calci di prova (taratura misurabile) ---
-KICK_AMP = 0.25      # ampiezza del calcio (errore finto, ~10 gradi di FOV)
-KICK_S = 0.2         # durata del calcio, secondi
+
+@dataclass
+class TrackingConfig:
+    confirm_hits: int = 4           # consecutive hits TENTATIVE -> CONFIRMED
+    confirm_min_score: float = 0.7
+    lost_s: float = 0.5             # LOST: coasting on prediction, still associable
+    hibernate_s: float = 3.0        # HIBERNATED: re-acquirable near last position
+    gate_chi2: float = 11.34        # Mahalanobis gate on (cx, cy, h), chi2 3 dof 99%
+    min_gate: float = 0.3           # always accept within this centre distance / h
+    max_center_dist: float = 1.0    # hard cap: centre distance / track height
+    max_size_ratio: float = 1.6     # gate: max(h_det/h_trk, h_trk/h_det)
+    iou_weight: float = 0.5
+    dist_weight: float = 0.4
+    size_weight: float = 0.1
+    hibernate_gate_growth: float = 0.5   # gate grows by this * h per second
+    velocity_decay: float = 0.85    # per-frame velocity damping while coasting
+    # Kalman noise, scale-aware (in units of the face height h):
+    accel_noise: float = 8.0        # white-acceleration std, h / s^2
+    meas_noise: float = 0.03        # detector jitter std, h
+    history: int = 30
+
+
+@dataclass
+class TargetConfig:
+    release_s: float = 2.0          # target unseen this long -> pick a new one
+    pick: str = "largest"           # policy when acquiring: largest | center
+
+
+@dataclass
+class FilterConfig:
+    median_n: int = 5
+    filt_min: float = 0.02
+    filt_max: float = 0.55
+    filt_speed: float = 0.15
+    lead_s: float = 0.06
+    lead_zone: float = 0.25
+    deadband: float = 0.0           # ESP already applies a soft deadband
+    max_step: float = 0.5           # rate limit: max change of the error per frame
+
+
+@dataclass
+class SerialConfig:
+    port: str | None = None         # None = video only
+    baud: int = 115200
+    send_hz: float = 60.0
+    heartbeat_hz: float = 10.0
+    write_timeout_s: float = 0.05
+    ack_timeout_s: float = 0.1
+    ack_retries: int = 5
+    link_timeout_s: float = 1.0     # no STATUS this long -> link down
+    reconnect_s: float = 1.0
+    command_log: str | None = None  # CSV of every frame sent/received
+
+
+@dataclass
+class KickConfig:
+    amp: float = 0.25
+    duration_s: float = 0.2
+
+
+@dataclass
+class DisplayConfig:
+    enabled: bool = True
+    width: int = 960
+    max_fps: float = 30.0
+    debug: bool = False
+    history: bool = True
+
+
+@dataclass
+class LoggingConfig:
+    level: str = "INFO"
+    file: str | None = None
+
+
+@dataclass
+class Config:
+    camera: CameraConfig = field(default_factory=CameraConfig)
+    detection: DetectionConfig = field(default_factory=DetectionConfig)
+    tracking: TrackingConfig = field(default_factory=TrackingConfig)
+    target: TargetConfig = field(default_factory=TargetConfig)
+    filter: FilterConfig = field(default_factory=FilterConfig)
+    serial: SerialConfig = field(default_factory=SerialConfig)
+    kick: KickConfig = field(default_factory=KickConfig)
+    display: DisplayConfig = field(default_factory=DisplayConfig)
+    logging: LoggingConfig = field(default_factory=LoggingConfig)
+
+    def model_path(self) -> Path:
+        p = Path(self.detection.model)
+        return p if p.is_absolute() else PC_DIR / p
+
+    def validate(self) -> None:
+        c, t, s, f = self.camera, self.tracking, self.serial, self.filter
+        checks = [
+            (c.backend in ("dshow", "msmf", "v4l2", "any"), "camera.backend"),
+            (c.exposure_mode in ("manual", "auto", "unchanged"), "camera.exposure_mode"),
+            (c.width > 0 and c.height > 0 and c.fps > 0, "camera.width/height/fps"),
+            (len(c.fourcc) in (0, 4), "camera.fourcc must be 4 chars or empty"),
+            (self.detection.input_width >= 160, "detection.input_width >= 160"),
+            (0 < self.detection.score_threshold < 1, "detection.score_threshold"),
+            (t.confirm_hits >= 1, "tracking.confirm_hits >= 1"),
+            (0 < t.lost_s <= t.hibernate_s, "tracking: 0 < lost_s <= hibernate_s"),
+            (t.max_size_ratio > 1, "tracking.max_size_ratio > 1"),
+            (0 < t.velocity_decay <= 1, "tracking.velocity_decay in (0,1]"),
+            (self.target.pick in ("largest", "center"), "target.pick"),
+            (f.median_n >= 1 and 0 < f.filt_min <= f.filt_max <= 1, "filter alphas"),
+            (0 <= f.deadband < 0.5, "filter.deadband"),
+            (0 < f.max_step <= 2, "filter.max_step"),
+            (s.send_hz > 0 and s.heartbeat_hz > 0, "serial rates"),
+            (s.ack_retries >= 1, "serial.ack_retries"),
+            (0 < self.kick.amp <= 0.5, "kick.amp"),
+        ]
+        bad = [name for ok, name in checks if not ok]
+        if bad:
+            raise ValueError("invalid configuration: " + ", ".join(bad))
+
+
+def _apply(obj: Any, data: dict, path: str) -> None:
+    fields = {f.name: f for f in dataclasses.fields(obj)}
+    for key, value in data.items():
+        if key not in fields:
+            raise ValueError(f"unknown config key: {path}{key}")
+        current = getattr(obj, key)
+        if dataclasses.is_dataclass(current):
+            if not isinstance(value, dict):
+                raise ValueError(f"{path}{key} must be a mapping")
+            _apply(current, value, f"{path}{key}.")
+        else:
+            if isinstance(current, float) and isinstance(value, int):
+                value = float(value)
+            setattr(obj, key, value)
+
+
+def load_config(path: str | Path | None = None) -> Config:
+    cfg = Config()
+    p = Path(path) if path else DEFAULT_CONFIG
+    if p.exists():
+        data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+        if not isinstance(data, dict):
+            raise ValueError(f"{p}: top level must be a mapping")
+        _apply(cfg, data, "")
+    elif path:
+        raise FileNotFoundError(p)
+    cfg.validate()
+    return cfg

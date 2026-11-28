@@ -27,7 +27,8 @@ public:
     // float: il bersaglio non si quantizza al grado (1 grado ~ 11 us, il
     // PCA9685 risolve 4.88 us): la precisione del loop arriva fino al servo.
     void set_target(float degrees);
-    void tick();
+    esp_err_t tick();                 // ESP_OK, or the I2C error of the write
+    float us_per_degree() const { return (cal_.max_us - cal_.min_us) / 180.0f; }
     int target() const;
     int position() const;
 

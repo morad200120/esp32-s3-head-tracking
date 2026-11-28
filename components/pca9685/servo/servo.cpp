@@ -40,10 +40,10 @@ void Servo::set_target(float degrees)
 // ma al servo si trasmette solo quando il passo accumulato supera la zona
 // morta (kMinStepUs) o quando si arriva a destino: moto continuo, niente
 // scatti da accumulo ne' ping-pong sul finale.
-void Servo::tick()
+esp_err_t Servo::tick()
 {
     if (pos_us_ == (float)target_us_) {
-        return;
+        return ESP_OK;
     }
     float delta = (float)target_us_ - pos_us_;
     if (delta > slew_) {
@@ -58,9 +58,13 @@ void Servo::tick()
     }
 
     if (fabsf(pos_us_ - sent_us_) >= kMinStepUs || pos_us_ == (float)target_us_) {
+        const esp_err_t err = pca.set_pulse_us(channel_, (uint16_t)lroundf(pos_us_));
+        if (err != ESP_OK) {
+            return err;           // sent_us_ unchanged: the step is retried next tick
+        }
         sent_us_ = pos_us_;
-        pca.set_pulse_us(channel_, (uint16_t)sent_us_);
     }
+    return ESP_OK;
 }
 
 int Servo::target() const
