@@ -62,7 +62,7 @@ def measure(cap, seconds: float) -> dict:
 
 def cmd_probe(args, extra: list[str]) -> None:
     cfg = _cfg(args, extra)
-    backends = [args.backend] if args.backend else ["dshow", "msmf"]
+    backends = [args.backend] if args.backend not in (None, "auto") else ["msmf", "dshow"]
     print(f"camera {cfg.camera.index}: {args.seconds:.0f} s per mode, exposure "
           f"{cfg.camera.exposure_mode} {cfg.camera.exposure:g}")
     print(f"{'requested':<28}{'negotiated':<22}{'reads':>7}{'distinct':>9}{'read ms':>9}"
@@ -183,7 +183,7 @@ def main() -> None:
     p.add_argument("stage", choices=["probe", "camera", "detect", "pipeline", "tracking"])
     p.add_argument("--config")
     p.add_argument("--camera", type=int)
-    p.add_argument("--backend", choices=["dshow", "msmf", "any"],
+    p.add_argument("--backend", choices=["auto", "dshow", "msmf", "any"],
                    help="probe: test only this backend; camera/pipeline: use it")
     p.add_argument("--seconds", type=float, default=None)
     p.add_argument("--image")

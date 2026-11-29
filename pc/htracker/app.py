@@ -29,7 +29,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--config", help="YAML config (default: pc/config.yaml)")
     p.add_argument("--port", help="ESP32 serial port, e.g. COM7 (overrides config)")
     p.add_argument("--camera", type=int, help="camera index")
-    p.add_argument("--backend", choices=["dshow", "msmf", "v4l2", "any"])
+    p.add_argument("--backend", choices=["auto", "dshow", "msmf", "v4l2", "any"])
     p.add_argument("--width", type=int)
     p.add_argument("--height", type=int)
     p.add_argument("--fps", type=float)
@@ -178,7 +178,8 @@ def run(cfg: Config, sim: bool = False, duration: float | None = None,
 
     csv_f = open(csv_path, "w", encoding="utf-8") if csv_path else None
     if camera_settings:
-        if cfg.camera.backend == "dshow":
+        if cfg.camera.backend in ("dshow", "auto"):
+            cfg.camera.backend = "dshow"      # the driver dialog exists only on DSHOW
             cfg.camera.show_settings = True
         else:
             log.warning("--camera-settings works only with the DSHOW backend")

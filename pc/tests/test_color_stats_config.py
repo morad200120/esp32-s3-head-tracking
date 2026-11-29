@@ -117,3 +117,27 @@ def test_fourcc_garbage_reported_as_unknown():
     assert fourcc_to_str(cv2.VideoWriter_fourcc(*"MJPG")) == "MJPG"
     assert fourcc_to_str(0xE4369B7D) == "?"          # what DSHOW returned on the OV9281
     assert fourcc_to_str(0) == "?"
+
+
+def test_auto_backend_keeps_the_faster_one(monkeypatch):
+    from htracker import camera
+    from htracker.config import CameraConfig
+
+    class FakeCap:
+        def __init__(self, name):
+            self.name, self.released = name, False
+
+        def release(self):
+            self.released = True
+
+    caps = {}
+
+    def fake_open(cfg, backend):
+        caps[backend] = FakeCap(backend)
+        return caps[backend], camera.CameraInfo(backend, 1280, 720, "MJPG", 60, 0, 0, 0, 3, True)
+
+    speeds = {"msmf": 5.0, "dshow": 118.0}
+    monkeypatch.setattr(camera, "_open_backend", fake_open)
+    monkeypatch.setattr(camera, "measure_fps", lambda cap, **k: speeds[cap.name])
+    cap, info = camera.open_capture(CameraConfig(backend="auto", fps=120))
+    assert info.backend == "dshow" and caps["msmf"].released and not cap.released

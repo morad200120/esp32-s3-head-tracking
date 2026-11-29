@@ -124,10 +124,64 @@ def _exposure_values(backend: str, mode: str) -> float:
     return 0.75 if mode == "auto" else 0.25       # DSHOW / MSMF convention
 
 
+AUTO_BACKENDS = ("msmf", "dshow")
+
+
+def measure_fps(cap, seconds: float = 1.0, min_frames: int = 10) -> float:
+    """Distinct frames per second actually delivered (short sample)."""
+    t0 = time.perf_counter()
+    n, prev = 0, None
+    while time.perf_counter() - t0 < seconds or n < 2:
+        ok, frame = cap.read()
+        if not ok or frame is None:
+            if time.perf_counter() - t0 > seconds * 3:
+                break
+            continue
+        thumb = frame[::32, ::32]
+        if prev is None or not np.array_equal(thumb, prev):
+            n += 1
+        prev = thumb.copy()
+        if n >= min_frames and time.perf_counter() - t0 >= seconds / 2:
+            break
+    dt = time.perf_counter() - t0
+    return n / dt if dt > 0 else 0.0
+
+
 def open_capture(cfg: CameraConfig) -> tuple[cv2.VideoCapture, CameraInfo]:
-    cap = cv2.VideoCapture(cfg.index, _BACKENDS[cfg.backend])
+    """Open the camera. backend 'auto': try MSMF and DSHOW, keep the faster one
+    (some OpenCV builds negotiate MJPG on one backend and fall back to YUY2 — ~5 fps
+    on USB2 — on the other)."""
+    if cfg.backend != "auto":
+        return _open_backend(cfg, cfg.backend)
+    best: tuple[float, cv2.VideoCapture, CameraInfo] | None = None
+    errors = []
+    for backend in AUTO_BACKENDS:
+        try:
+            cap, info = _open_backend(cfg, backend)
+        except Exception as exc:   # noqa: BLE001
+            errors.append(f"{backend}: {exc}")
+            continue
+        fps = measure_fps(cap)
+        log.info("camera auto: %s -> %.1f fps (%s %dx%d)", backend, fps, info.fourcc,
+                 info.width, info.height)
+        if best is None or fps > best[0]:
+            if best is not None:
+                best[1].release()
+            best = (fps, cap, info)
+        else:
+            cap.release()
+        if fps >= 0.8 * cfg.fps:
+            break
+    if best is None:
+        raise RuntimeError("camera does not open: " + "; ".join(errors))
+    log.info("camera auto: using %s (%.1f fps)", best[2].backend, best[0])
+    return best[1], best[2]
+
+
+def _open_backend(cfg: CameraConfig, backend: str) -> tuple[cv2.VideoCapture, CameraInfo]:
+    cap = cv2.VideoCapture(cfg.index, _BACKENDS[backend])
     if not cap.isOpened():
-        raise RuntimeError(f"camera {cfg.index} ({cfg.backend}) does not open")
+        raise RuntimeError(f"camera {cfg.index} ({backend}) does not open")
     # Order matters on DSHOW/MSMF: FOURCC before size, size before FPS. DSHOW may
     # renegotiate the media type when the size changes, so FOURCC is set again after.
     fourcc_ok = True
@@ -142,12 +196,12 @@ def open_capture(cfg: CameraConfig) -> tuple[cv2.VideoCapture, CameraInfo]:
     cap.set(cv2.CAP_PROP_FPS, cfg.fps)
     cap.set(cv2.CAP_PROP_BUFFERSIZE, cfg.buffer_size)
     if cfg.exposure_mode != "unchanged":
-        cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, _exposure_values(cfg.backend, cfg.exposure_mode))
+        cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, _exposure_values(backend, cfg.exposure_mode))
         if cfg.exposure_mode == "manual":
             cap.set(cv2.CAP_PROP_EXPOSURE, cfg.exposure)
     if cfg.gain is not None:
         cap.set(cv2.CAP_PROP_GAIN, cfg.gain)
-    if cfg.show_settings and cfg.backend == "dshow":
+    if cfg.show_settings and backend == "dshow":
         cap.set(cv2.CAP_PROP_SETTINGS, 1)
         cfg.show_settings = False          # only once, not on every reconnect
 
@@ -163,7 +217,7 @@ def open_capture(cfg: CameraConfig) -> tuple[cv2.VideoCapture, CameraInfo]:
         raise RuntimeError("camera opened but delivers no frames (in use by another app?)")
 
     info = CameraInfo(
-        backend=cfg.backend,
+        backend=backend,
         width=frame.shape[1], height=frame.shape[0],
         fourcc=fourcc_to_str(cap.get(cv2.CAP_PROP_FOURCC)),
         fps_reported=float(cap.get(cv2.CAP_PROP_FPS)),

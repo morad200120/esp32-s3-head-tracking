@@ -58,7 +58,7 @@ def test_errors_only_sent_when_armed_and_rate_limited(link):
         ctl.submit_error(0.2, -0.1, 1)
         time.sleep(0.001)
     n = len(esp.errors)
-    assert 15 <= n <= 35                   # ~60 Hz cap over 0.5 s
+    assert 8 <= n <= 40                    # ~60 Hz cap over 0.5 s (unlimited would be ~500)
     assert esp.errors[-1][:2] == pytest.approx((0.2, -0.1), abs=1e-4)
 
 

@@ -1,4 +1,4 @@
 numpy>=1.26
-opencv-python>=4.8
+opencv-python==4.10.0.84   # stable 4.x: on the OV9281 the build in use fell back to YUY2 (5 fps)
 pyserial>=3.5
 PyYAML>=6.0

@@ -3,7 +3,8 @@
 
 camera:
   index: 0
-  backend: dshow          # dshow | msmf | any. Generic UVC OV9281: DSHOW is the most predictable
+  backend: auto           # auto = try msmf and dshow, keep the one that really delivers fps
+                          # (on the OV9281 DSHOW+OpenCV fell back to YUY2 = 5 fps)
   fourcc: MJPG            # MJPG keeps USB2 bandwidth low; YUY2 1280x800 over USB2 caps at ~10-30 fps
   width: 1280             # OV9281 native: 1280x800 (also 1280x720, 640x400 on most modules)
   height: 720             # 1280x800 is NOT accepted by every module (yours negotiates 720)

@@ -21,7 +21,7 @@ DEFAULT_CONFIG = PC_DIR / "config.yaml"
 @dataclass
 class CameraConfig:
     index: int = 0
-    backend: str = "dshow"          # dshow | msmf | v4l2 | any
+    backend: str = "auto"           # auto (try msmf+dshow, keep faster) | dshow | msmf | v4l2 | any
     fourcc: str = "MJPG"            # MJPG | YUY2 | GREY | "" (driver default)
     width: int = 1280
     height: int = 720
@@ -139,7 +139,7 @@ class Config:
     def validate(self) -> None:
         c, t, s, f = self.camera, self.tracking, self.serial, self.filter
         checks = [
-            (c.backend in ("dshow", "msmf", "v4l2", "any"), "camera.backend"),
+            (c.backend in ("auto", "dshow", "msmf", "v4l2", "any"), "camera.backend"),
             (c.exposure_mode in ("manual", "auto", "unchanged"), "camera.exposure_mode"),
             (c.width > 0 and c.height > 0 and c.fps > 0, "camera.width/height/fps"),
             (len(c.fourcc) in (0, 4), "camera.fourcc must be 4 chars or empty"),
