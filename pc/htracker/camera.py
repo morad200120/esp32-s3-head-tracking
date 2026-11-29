@@ -128,11 +128,17 @@ def open_capture(cfg: CameraConfig) -> tuple[cv2.VideoCapture, CameraInfo]:
     cap = cv2.VideoCapture(cfg.index, _BACKENDS[cfg.backend])
     if not cap.isOpened():
         raise RuntimeError(f"camera {cfg.index} ({cfg.backend}) does not open")
-    # Order matters on DSHOW/MSMF: FOURCC before size, size before FPS.
+    # Order matters on DSHOW/MSMF: FOURCC before size, size before FPS. DSHOW may
+    # renegotiate the media type when the size changes, so FOURCC is set again after.
+    fourcc_ok = True
     if cfg.fourcc:
-        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*cfg.fourcc))
+        fourcc_ok = cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*cfg.fourcc))
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, cfg.width)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, cfg.height)
+    if cfg.fourcc:
+        fourcc_ok = cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*cfg.fourcc)) or fourcc_ok
+        if not fourcc_ok:
+            log.warning("driver refused FOURCC %s at %dx%d", cfg.fourcc, cfg.width, cfg.height)
     cap.set(cv2.CAP_PROP_FPS, cfg.fps)
     cap.set(cv2.CAP_PROP_BUFFERSIZE, cfg.buffer_size)
     if cfg.exposure_mode != "unchanged":
