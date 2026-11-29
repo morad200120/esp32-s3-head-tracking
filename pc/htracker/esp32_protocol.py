@@ -218,5 +218,7 @@ class FrameParser:
             del self._buf[:total]
 
     def looks_like_old_firmware(self) -> bool:
-        """The pre-rebuild firmware speaks an ASCII REPL with a 'head>' prompt."""
-        return b"head>" in self.ascii_seen
+        """The pre-rebuild firmware speaks an ASCII REPL: 'head>' prompt, 1 Hz lines
+        'X <state> pan <p> tilt <t> eta <ms> ms' and 'S <pan> <tilt> <state>'."""
+        a = bytes(self.ascii_seen)
+        return b"head>" in a or (b" pan " in a and b" tilt " in a) or b" eta " in a

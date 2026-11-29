@@ -91,6 +91,9 @@ class ServoController:
         self._last_status = 0.0
         self._last_open_try = -1e9
         self._consecutive_tx_errors = 0
+        self._rx_bytes = 0
+        self._silence_reported = False
+        self._connected_at = 0.0
         self._error_times: deque[float] = deque(maxlen=120)
         self._csv = None
         self._csv_file = None
@@ -128,12 +131,29 @@ class ServoController:
         self._wake.set()
 
     def arm(self) -> None:
+        if not self.stats.alive:
+            log.error("cannot ARM: the ESP32 is not answering (no STATUS). %s",
+                      self.silence_reason())
+            return
         self.desired_armed = True
         self._enqueue(MsgType.ARM)
 
     def disarm(self) -> None:
         self.desired_armed = False
         self._enqueue(MsgType.DISARM)
+
+    def silence_reason(self) -> str:
+        if not self.stats.connected:
+            return "Serial port not open (wrong COM? used by a serial monitor?)."
+        if self.stats.old_firmware:
+            return "It runs the OLD ASCII firmware: build and flash the new one."
+        if self._rx_bytes == 0:
+            return ("Zero bytes received: firmware not flashed/not running, board in "
+                    "download mode, or wrong COM port. Press RESET on the board.")
+        text = bytes(self._parser.ascii_seen[-80:]).decode("ascii", "replace").strip()
+        return (f"{self._rx_bytes} bytes received but no valid frame"
+                + (f" (text seen: {text!r})" if text else "")
+                + ". Check baud 115200 and that the NEW firmware is flashed.")
 
     def toggle_arm(self) -> None:
         # explicit command derived from the ESP's REAL state, never a blind toggle
@@ -229,6 +249,9 @@ class ServoController:
             log.debug("serial: open %s failed: %s", self.cfg.port, exc)
             return
         self.stats.connected = True
+        self._rx_bytes = 0
+        self._silence_reported = False
+        self._connected_at = now
         self.stats.reconnects += 1
         self._parser = FrameParser()
         self._last_status = now
@@ -250,6 +273,7 @@ class ServoController:
             return
         if not data:
             return
+        self._rx_bytes += len(data)
         for frame in self._parser.feed(data):
             self.stats.rx_frames += 1
             self._log_frame("rx", frame)
@@ -347,6 +371,11 @@ class ServoController:
             self._receive(now)
             if self._port is None:
                 continue
+            if (not self.stats.alive and not self._silence_reported
+                    and now - self._connected_at > 2.0):
+                self._silence_reported = True
+                log.error("serial: no valid frame from the ESP32 in 2 s. %s",
+                          self.silence_reason())
             if self.stats.alive and now - self._last_status > self.cfg.link_timeout_s:
                 self.stats.alive = False
                 if self.desired_armed:

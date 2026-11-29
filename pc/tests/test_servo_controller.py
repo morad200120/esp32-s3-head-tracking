@@ -145,3 +145,50 @@ def test_link_loss_detected_when_status_stops(link):
     esp.status_period = 10.0               # ESP stops sending STATUS
     assert wait_until(lambda: not ctl.stats.alive, timeout=2.0)
     assert not ctl.desired_armed
+
+
+class SilentPort:
+    """A port where nothing answers (firmware not flashed / old firmware)."""
+
+    def __init__(self, reply: bytes = b""):
+        self.reply = reply
+        self.written = 0
+
+    @property
+    def in_waiting(self):
+        return len(self.reply)
+
+    def read(self, n):
+        data, self.reply = self.reply[:n], self.reply[n:]
+        return data
+
+    def write(self, data):
+        self.written += len(data)
+        return len(data)
+
+    def close(self):
+        pass
+
+
+def test_arm_refused_when_esp_silent(caplog):
+    port = SilentPort()
+    ctl = ServoController(SerialConfig(port="X"), opener=lambda _c: port)
+    ctl.start()
+    try:
+        assert wait_until(lambda: ctl.stats.connected)
+        ctl.arm()
+        assert not ctl.desired_armed
+        assert "Zero bytes received" in caplog.text
+    finally:
+        ctl.stop()
+
+
+def test_old_ascii_firmware_detected_from_diagnostic_lines():
+    port = SilentPort(b"X DISARMED pan 90 tilt 90 eta 4294967 ms\r\n" * 2)
+    ctl = ServoController(SerialConfig(port="X"), opener=lambda _c: port)
+    ctl.start()
+    try:
+        assert wait_until(lambda: ctl.stats.old_firmware)
+        assert "OLD ASCII firmware" in ctl.silence_reason()
+    finally:
+        ctl.stop()
