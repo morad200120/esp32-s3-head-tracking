@@ -126,6 +126,9 @@ verifica il codec del firmware; senza, quel test viene saltato.
 1. Collega la camera, poi `venv\Scripts\python benchmark.py probe --camera 0` (prova
    anche 1, 2…). Stampa per ogni modalità: formato **negoziato**, letture/s,
    **frame distinti/s**, tempo di `read()`, luminosità, mono sì/no.
+   **Misurato sulla OV9281 (MSMF):** chiedendo **120 fps** il driver sceglie MJPG
+   (120 letture/s); chiedendo 60 sceglie YUY2 → **5 fps** su USB 2.0. Il formato lo
+   decide l'fps richiesto, non il FOURCC (MSMF lo rifiuta). Quindi `fps: 120`.
 2. Scegli la riga con più frame distinti e copiala in `pc/config.yaml` (`backend`,
    `fourcc`, `width`, `height`, `fps`).
 3. Esposizione: default `exposure_mode: unchanged` (come OBS: non si tocca il driver).

@@ -192,7 +192,8 @@ def _open_backend(cfg: CameraConfig, backend: str) -> tuple[cv2.VideoCapture, Ca
     if cfg.fourcc:
         fourcc_ok = cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*cfg.fourcc)) or fourcc_ok
         if not fourcc_ok:
-            log.warning("driver refused FOURCC %s at %dx%d", cfg.fourcc, cfg.width, cfg.height)
+            # MSMF always returns False here and picks the mode from size + fps instead
+            log.debug("driver refused FOURCC %s at %dx%d", cfg.fourcc, cfg.width, cfg.height)
     cap.set(cv2.CAP_PROP_FPS, cfg.fps)
     cap.set(cv2.CAP_PROP_BUFFERSIZE, cfg.buffer_size)
     if cfg.exposure_mode != "unchanged":

@@ -3,12 +3,13 @@
 
 camera:
   index: 0
-  backend: auto           # auto = try msmf and dshow, keep the one that really delivers fps
-                          # (on the OV9281 DSHOW+OpenCV fell back to YUY2 = 5 fps)
+  backend: msmf           # measured on the OV9281: MSMF @120 -> MJPG 120 reads/s.
+                          # auto = try msmf and dshow and keep the faster one
   fourcc: MJPG            # MJPG keeps USB2 bandwidth low; YUY2 1280x800 over USB2 caps at ~10-30 fps
   width: 1280             # OV9281 native: 1280x800 (also 1280x720, 640x400 on most modules)
-  height: 720             # 1280x800 is NOT accepted by every module (yours negotiates 720)
-  fps: 60
+  height: 800             # native full sensor; 1280x720 also works at 120
+  fps: 120                # KEEP 120: the driver picks the mode from the fps. Asking 60
+                          # selects YUY2, which on USB 2.0 gives ~5 fps (measured).
   exposure_mode: unchanged  # unchanged = keep what the driver/OBS set (safest)
                             # manual: set 'exposure' below; auto: driver auto-exposure.
                             # WARNING: many cheap UVC modules misread manual values and

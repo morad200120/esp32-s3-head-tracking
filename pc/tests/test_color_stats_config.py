@@ -86,7 +86,8 @@ def test_latest_slot_drops_old_frames():
 # --- configuration -----------------------------------------------------------------------
 def test_shipped_config_loads():
     cfg = load_config()
-    assert cfg.camera.width == 1280 and cfg.camera.height == 720
+    assert cfg.camera.width == 1280 and cfg.camera.height == 800
+    assert cfg.camera.fps == 120          # 60 makes the OV9281 driver pick YUY2 = 5 fps
     assert cfg.camera.exposure_mode == "unchanged"     # never overwrite driver exposure by default
     assert cfg.model_path().exists()
 
