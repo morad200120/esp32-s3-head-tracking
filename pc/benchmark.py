@@ -60,10 +60,8 @@ def measure(cap, seconds: float) -> dict:
             "contrast": float(frame[::8, ::8].std()) if frame is not None else 0.0}
 
 
-def cmd_probe(args) -> None:
-    cfg = load_config(args.config)
-    if args.camera is not None:
-        cfg.camera.index = args.camera
+def cmd_probe(args, extra: list[str]) -> None:
+    cfg = _cfg(args, extra)
     backends = [args.backend] if args.backend else ["dshow", "msmf"]
     print(f"camera {cfg.camera.index}: {args.seconds:.0f} s per mode, exposure "
           f"{cfg.camera.exposure_mode} {cfg.camera.exposure:g}")
@@ -84,6 +82,8 @@ def cmd_probe(args) -> None:
             m = measure(cap, args.seconds)
             ok, frame = cap.read()
             mono = is_mono_replicated(frame) if ok else False
+            if ok:
+                cv2.imwrite(f"probe_{backend}_{fcc}_{w}x{h}_{fps}.png", frame)
         finally:
             cap.release()
         neg = f"{info.fourcc or '?'} {info.width}x{info.height}"
@@ -92,13 +92,17 @@ def cmd_probe(args) -> None:
         time.sleep(0.3)
     print("\nPick the mode with the highest DISTINCT fps and put it in config.yaml.\n"
           "distinct < reads -> the exposure is longer than the frame period.\n"
-          "contr < 3 -> flat image (white/black): exposure misconfigured, see docs/rebuild.md.")
+          "contr < 3 -> flat image (white/black): exposure misconfigured, see docs/rebuild.md.\n"
+          "One frame per mode saved as probe_*.png: black ones = wrong mode/exposure.")
 
 
-def cmd_camera(args) -> None:
-    cfg = load_config(args.config)
-    if args.camera is not None:
-        cfg.camera.index = args.camera
+def _cfg(args, extra: list[str]):
+    """config.yaml + the same overrides face_tracker.py accepts (--fourcc, --auto-exposure...)."""
+    return apply_args(load_config(args.config), build_parser().parse_args(extra))
+
+
+def cmd_camera(args, extra: list[str]) -> None:
+    cfg = _cfg(args, extra)
     cap, info = open_capture(cfg.camera)
     print("camera:", info.describe())
     try:
@@ -179,7 +183,8 @@ def main() -> None:
     p.add_argument("stage", choices=["probe", "camera", "detect", "pipeline", "tracking"])
     p.add_argument("--config")
     p.add_argument("--camera", type=int)
-    p.add_argument("--backend", choices=["dshow", "msmf", "any"])
+    p.add_argument("--backend", choices=["dshow", "msmf", "any"],
+                   help="probe: test only this backend; camera/pipeline: use it")
     p.add_argument("--seconds", type=float, default=None)
     p.add_argument("--image")
     p.add_argument("--frames", type=int, default=100)
@@ -187,10 +192,14 @@ def main() -> None:
     logging.basicConfig(level=logging.WARNING)
     if args.seconds is None:
         args.seconds = {"probe": 3.0, "camera": 10.0, "pipeline": 20.0}.get(args.stage, 0)
-    if args.camera is not None and args.stage == "pipeline":
+    if args.camera is not None:
         extra += ["--camera", str(args.camera)]
-    {"probe": cmd_probe, "camera": cmd_camera, "detect": cmd_detect,
-     "tracking": cmd_tracking}.get(args.stage, lambda a: cmd_pipeline(a, extra))(args)
+    if args.backend and args.stage != "probe":
+        extra += ["--backend", args.backend]
+    if args.stage in ("detect", "tracking"):
+        {"detect": cmd_detect, "tracking": cmd_tracking}[args.stage](args)
+    else:
+        {"probe": cmd_probe, "camera": cmd_camera, "pipeline": cmd_pipeline}[args.stage](args, extra)
 
 
 if __name__ == "__main__":
