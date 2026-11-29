@@ -190,7 +190,7 @@ def run(cfg: Config, sim: bool = False, duration: float | None = None,
 
     disp = cfg.display
     if disp.enabled:
-        cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
+        cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)   # resizable, never stretched
         clicks: list[tuple[int, int]] = []
         cv2.setMouseCallback(WINDOW, lambda e, x, y, f, p: clicks.append((x, y))
                              if e == cv2.EVENT_LBUTTONDOWN else None)

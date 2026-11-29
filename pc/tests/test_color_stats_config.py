@@ -142,3 +142,38 @@ def test_auto_backend_keeps_the_faster_one(monkeypatch):
     monkeypatch.setattr(camera, "measure_fps", lambda cap, **k: speeds[cap.name])
     cap, info = camera.open_capture(CameraConfig(backend="auto", fps=120))
     assert info.backend == "dshow" and caps["msmf"].released and not cap.released
+
+
+def test_repeated_driver_frames_are_not_published():
+    import threading
+    from htracker import camera
+    from htracker.config import CameraConfig
+
+    a = np.zeros((64, 64), np.uint8)
+    b = np.full((64, 64), 200, np.uint8)
+    seq = [a, a, b, b] * 8                # 16 real frames, each delivered twice
+
+    class Src:
+        def __init__(self):
+            self.i = 0
+
+        def read(self):
+            if self.i >= len(seq):
+                threading.Event().wait(0.05)
+                return False, None
+            self.i += 1
+            return True, seq[self.i - 1]
+
+        def release(self):
+            pass
+
+    slot = camera.LatestSlot()
+    published = []
+    orig_put = slot.put
+    slot.put = lambda item: (published.append(item.seq), orig_put(item))
+    info = camera.CameraInfo("fake", 64, 64, "GREY", 120, 0, 0, 0, 1, True)
+    th = camera.CaptureThread(CameraConfig(reconnect_s=5), slot, lambda c: (Src(), info))
+    th.start()
+    threading.Event().wait(0.3)
+    th.stop()
+    assert len(published) == 16            # 16 distinct frames out of 32 reads

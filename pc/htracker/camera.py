@@ -313,6 +313,7 @@ class CaptureThread(threading.Thread):
                 continue
             failures = 0
             prev_thumb = None
+            last_pub = 0.0
             try:
                 while not self._stop.is_set():
                     t0 = time.perf_counter()
@@ -329,13 +330,19 @@ class CaptureThread(threading.Thread):
                     with self._lock:
                         self.read_ms = (t1 - t0) * 1000.0
                         self.read_rate.mark(t1)
-                        if prev_thumb is None or not np.array_equal(thumb, prev_thumb):
+                        distinct = prev_thumb is None or not np.array_equal(thumb, prev_thumb)
+                        if distinct:
                             self.distinct_rate.mark(t1)
                         if seq % 15 == 1:
                             self.lum = float(thumb.mean())
                             self.contrast = float(thumb.std())
                     prev_thumb = thumb.copy()
-                    self._slot.put(FramePacket(seq, frame, t1))
+                    # Drivers often repeat frames (120 reads/s, 60 real when the exposure
+                    # is ~16 ms): a repeat carries no new information, so it is not
+                    # published. A truly static scene still gets a frame every 100 ms.
+                    if distinct or t1 - last_pub >= 0.1:
+                        last_pub = t1
+                        self._slot.put(FramePacket(seq, frame, t1))
             except Exception as exc:       # noqa: BLE001
                 self.error = str(exc)
                 log.error("camera: %s — reopening", exc)
