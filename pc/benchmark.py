@@ -29,7 +29,7 @@ from htracker.detection import YuNetDetector, preprocess
 
 PROBE_MODES = [
     # (fourcc, width, height, fps) — common generic UVC OV9281 modes
-    ("MJPG", 1280, 800, 120), ("MJPG", 1280, 800, 60), ("MJPG", 1280, 720, 120),
+    ("MJPG", 1280, 720, 120), ("MJPG", 1280, 720, 60), ("MJPG", 1280, 800, 120),
     ("MJPG", 640, 400, 120), ("MJPG", 640, 480, 120),
     ("YUY2", 1280, 800, 60), ("YUY2", 640, 400, 120),
     ("GREY", 1280, 800, 60),
@@ -56,7 +56,8 @@ def measure(cap, seconds: float) -> dict:
         prev = thumb.copy()
     return {"reads": reads.rate(), "distinct": distinct.rate(),
             "read_ms": float(np.median(read_ms)) if read_ms else 0.0,
-            "lum": float(frame.mean()) if frame is not None else 0.0}
+            "lum": float(frame.mean()) if frame is not None else 0.0,
+            "contrast": float(frame[::8, ::8].std()) if frame is not None else 0.0}
 
 
 def cmd_probe(args) -> None:
@@ -67,7 +68,7 @@ def cmd_probe(args) -> None:
     print(f"camera {cfg.camera.index}: {args.seconds:.0f} s per mode, exposure "
           f"{cfg.camera.exposure_mode} {cfg.camera.exposure:g}")
     print(f"{'requested':<28}{'negotiated':<22}{'reads':>7}{'distinct':>9}{'read ms':>9}"
-          f"{'lum':>6}  mono")
+          f"{'lum':>6}{'contr':>7}  mono")
     for backend, (fcc, w, h, fps) in itertools.product(backends, PROBE_MODES):
         c = cfg.camera
         c.backend, c.fourcc, c.width, c.height, c.fps = backend, fcc, w, h, float(fps)
@@ -87,10 +88,11 @@ def cmd_probe(args) -> None:
             cap.release()
         neg = f"{info.fourcc or '?'} {info.width}x{info.height}"
         print(f"{label:<28}{neg:<22}{m['reads']:7.1f}{m['distinct']:9.1f}"
-              f"{m['read_ms']:9.2f}{m['lum']:6.0f}  {'yes' if mono else 'no'}")
+              f"{m['read_ms']:9.2f}{m['lum']:6.0f}{m['contrast']:7.1f}  {'yes' if mono else 'no'}")
         time.sleep(0.3)
     print("\nPick the mode with the highest DISTINCT fps and put it in config.yaml.\n"
-          "distinct < reads -> the exposure is longer than the frame period.")
+          "distinct < reads -> the exposure is longer than the frame period.\n"
+          "contr < 3 -> flat image (white/black): exposure misconfigured, see docs/rebuild.md.")
 
 
 def cmd_camera(args) -> None:
@@ -109,7 +111,14 @@ def cmd_camera(args) -> None:
     finally:
         cap.release()
     print(f"capture only: {m['reads']:.1f} reads/s, {m['distinct']:.1f} distinct fps, "
-          f"read {m['read_ms']:.2f} ms (median), mean luminance {m['lum']:.0f}")
+          f"read {m['read_ms']:.2f} ms (median), mean level {m['lum']:.0f}, "
+          f"contrast {m['contrast']:.1f}")
+    if m["contrast"] < 3:
+        print("PROBLEM: flat image (white/black/frozen) -> exposure. Run "
+              "face_tracker.py --camera-settings and re-enable auto exposure.")
+    if ok:
+        cv2.imwrite("benchmark_frame.png", frame)
+        print("saved one frame to benchmark_frame.png: open it and check it is a real image")
     print(f"preprocess (resize+rotate[+gray->3ch]): {pre_ms:.2f} ms/frame "
           f"-> max {1000 / pre_ms if pre_ms else 0:.0f} fps")
     if cfg.camera.fourcc and info.fourcc != cfg.camera.fourcc:

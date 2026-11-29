@@ -88,7 +88,7 @@ def stage_lines(stats: StageStats, capture: CaptureThread, link: dict) -> list[s
     det = stats.summary("detect")
     e2e = stats.summary("e2e")
     pipe = stats.summary("pipeline")
-    head = (f"cam {cs['distinct_fps']:.0f} fps | proc {det.rate_hz:.0f} fps | "
+    head = (f"cam {cs['distinct_fps']:.0f} fps lum {cs['lum']:.0f} | proc {det.rate_hz:.0f} fps | "
             f"lat {pipe.p50_ms:.0f} ms | tx {link.get('send_rate', 0):.0f} Hz")
     lines = [head]
     for st in ("frame_age", "preprocess", "detect", "track", "control", "pipeline", "e2e"):
@@ -110,6 +110,8 @@ def report(stats: StageStats, capture: CaptureThread, worker: InferenceWorker,
         f"camera: {capture.info.describe() if capture.info else capture.error}",
         f"capture: {cs['capture_fps']:.1f} reads/s, {cs['distinct_fps']:.1f} distinct fps, "
         f"read {cs['read_ms']:.1f} ms, frames dropped (newer arrived first) {cs['dropped']:.0f}",
+        f"image: mean level {cs['lum']:.0f}/255, contrast {cs['contrast']:.1f} "
+        f"(contrast < 3 = flat image: black, white or frozen)",
         stats.table(),
         f"tracks created {m.created}, confirmed {m.confirmed}, ghosts {m.ghosts}, "
         f"expired {m.deleted}, re-acquired {m.reacquired}",
@@ -127,6 +129,13 @@ def report(stats: StageStats, capture: CaptureThread, worker: InferenceWorker,
 
 def bottleneck_hint(stats: StageStats, cs: dict) -> str:
     cam = cs["distinct_fps"]
+    if cs["capture_fps"] > 0 and (cs["contrast"] < 3 or cam < 1):
+        what = ("WHITE (overexposed)" if cs["lum"] > 200 else
+                "BLACK (lens cap / no exposure)" if cs["lum"] < 20 else "FROZEN")
+        return (f"PROBLEM: frames arrive ({cs['capture_fps']:.0f}/s) but the image is {what} "
+                f"(level {cs['lum']:.0f}, contrast {cs['contrast']:.1f}). Exposure: set "
+                "camera.exposure_mode: unchanged, run face_tracker.py --camera-settings and "
+                "re-enable auto exposure in the driver dialog (or reset it in OBS).")
     proc = stats.summary("detect").rate_hz
     busy = {k: stats.summary(k).mean_ms for k in ("preprocess", "detect", "track", "control")}
     worst = max(busy, key=busy.get) if busy else "-"

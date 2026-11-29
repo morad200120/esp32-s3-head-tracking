@@ -86,7 +86,8 @@ def test_latest_slot_drops_old_frames():
 # --- configuration -----------------------------------------------------------------------
 def test_shipped_config_loads():
     cfg = load_config()
-    assert cfg.camera.width == 1280 and cfg.camera.height == 800
+    assert cfg.camera.width == 1280 and cfg.camera.height == 720
+    assert cfg.camera.exposure_mode == "unchanged"     # never overwrite driver exposure by default
     assert cfg.model_path().exists()
 
 
@@ -109,3 +110,10 @@ def test_partial_yaml_keeps_defaults(tmp_path):
     p.write_text("serial:\n  baud: 230400\n")
     cfg = load_config(p)
     assert cfg.serial.baud == 230400 and cfg.tracking.confirm_hits == Config().tracking.confirm_hits
+
+
+def test_fourcc_garbage_reported_as_unknown():
+    from htracker.camera import fourcc_to_str
+    assert fourcc_to_str(cv2.VideoWriter_fourcc(*"MJPG")) == "MJPG"
+    assert fourcc_to_str(0xE4369B7D) == "?"          # what DSHOW returned on the OV9281
+    assert fourcc_to_str(0) == "?"

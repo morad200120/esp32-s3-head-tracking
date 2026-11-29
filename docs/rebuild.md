@@ -128,9 +128,12 @@ verifica il codec del firmware; senza, quel test viene saltato.
    **frame distinti/s**, tempo di `read()`, luminosità, mono sì/no.
 2. Scegli la riga con più frame distinti e copiala in `pc/config.yaml` (`backend`,
    `fourcc`, `width`, `height`, `fps`).
-3. Esposizione: `exposure_mode: manual`, `exposure: -7` (7,8 ms, ok fino a 120 fps).
-   Se l'immagine è scura alza `gain` o la luce, **non** l'esposizione (-6 = 15,6 ms →
-   massimo ~60 fps). `--camera-settings` apre il pannello del driver (DSHOW).
+3. Esposizione: default `exposure_mode: unchanged` (come OBS: non si tocca il driver).
+   ⚠ Sui moduli UVC generici il valore manuale (`-7`) può essere interpretato male e
+   viene **memorizzato nella camera**: immagine bianca/nera o congelata (frame letti ma
+   0 distinti, contrasto ~0). Rimedio: `face_tracker.py --camera N --camera-settings`
+   → nel pannello del driver riattiva l'esposizione automatica (o "Predefinito"), oppure
+   da OBS → Proprietà → Configura video. `manual` solo dopo averlo verificato col probe.
 4. `benchmark.py camera` deve dare frame distinti ≈ fps richiesti.
 
 La OV9281 è monocromatica: via MJPG arriva BGR con il grigio replicato (rilevato e
@@ -204,6 +207,7 @@ Regola: il primo stadio con fps sotto quelli nominali della camera è il colpevo
 | `link DOWN` | porta sbagliata o occupata (monitor ESP-IDF aperto?) |
 | `no STATUS` | baud diverso, o ESP bloccato al boot: reset |
 | ARM rifiutato | PCA9685 non risponde all'avvio (`hw_ok` falso) |
+| `PROBLEM: ... image is WHITE/BLACK/FROZEN` | esposizione: `--camera-settings`, auto |
 | fps camera bassi, `distinct < reads` | esposizione lunga: manual -7, più luce/gain |
 | negoziato ≠ richiesto (warning) | modalità non nativa: usa `benchmark.py probe` |
 | `proc` < `cam` | detection lenta: `input_width: 480` |

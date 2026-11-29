@@ -6,10 +6,14 @@ camera:
   backend: dshow          # dshow | msmf | any. Generic UVC OV9281: DSHOW is the most predictable
   fourcc: MJPG            # MJPG keeps USB2 bandwidth low; YUY2 1280x800 over USB2 caps at ~10-30 fps
   width: 1280             # OV9281 native: 1280x800 (also 1280x720, 640x400 on most modules)
-  height: 800
+  height: 720             # 1280x800 is NOT accepted by every module (yours negotiates 720)
   fps: 60
-  exposure_mode: manual   # manual | auto | unchanged. AUTO in dim light = long exposure = FPS drop
-  exposure: -7            # DSHOW/MSMF: log2(seconds). -7 = 7.8 ms (ok up to 120 fps), -6 = 15.6 ms (max ~60 fps)
+  exposure_mode: unchanged  # unchanged = keep what the driver/OBS set (safest)
+                            # manual: set 'exposure' below; auto: driver auto-exposure.
+                            # WARNING: many cheap UVC modules misread manual values and
+                            # REMEMBER them: if the image freezes/whitens, use
+                            # --camera-settings and re-enable auto exposure there.
+  exposure: -7            # only for manual. DSHOW/MSMF: log2(seconds), -7 = 7.8 ms
   gain: null              # raise gain (not exposure) if the image is too dark
   buffer_size: 1
   rotate_180: true        # camera mounted upside down

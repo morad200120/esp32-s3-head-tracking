@@ -24,9 +24,9 @@ class CameraConfig:
     backend: str = "dshow"          # dshow | msmf | v4l2 | any
     fourcc: str = "MJPG"            # MJPG | YUY2 | GREY | "" (driver default)
     width: int = 1280
-    height: int = 800
+    height: int = 720
     fps: float = 60.0
-    exposure_mode: str = "manual"   # manual | auto | unchanged
+    exposure_mode: str = "unchanged"  # unchanged | auto | manual
     exposure: float = -7.0          # Windows: log2(seconds), -7 = 1/128 s
     gain: float | None = None       # None = leave as is
     buffer_size: int = 1

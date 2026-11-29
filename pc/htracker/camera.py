@@ -98,8 +98,13 @@ class CameraInfo:
 
 
 def fourcc_to_str(value: float) -> str:
-    v = int(value)
-    return "".join(chr((v >> (8 * i)) & 0xFF) for i in range(4)).strip("\x00 ")
+    """FOURCC as text, or "?" when the driver does not report a real one
+    (DSHOW often returns garbage for formats OpenCV does not map)."""
+    v = int(value) & 0xFFFFFFFF
+    chars = [(v >> (8 * i)) & 0xFF for i in range(4)]
+    if not all(48 <= c <= 90 or c == 32 for c in chars):     # 0-9, A-Z, space
+        return "?"
+    return "".join(map(chr, chars)).strip()
 
 
 def is_mono_replicated(image: np.ndarray) -> bool:
@@ -165,7 +170,7 @@ def open_capture(cfg: CameraConfig) -> tuple[cv2.VideoCapture, CameraInfo]:
     if (info.width, info.height) != (cfg.width, cfg.height):
         log.warning("camera negotiated %dx%d instead of %dx%d: the mode is not native",
                     info.width, info.height, cfg.width, cfg.height)
-    if cfg.fourcc and info.fourcc and info.fourcc != cfg.fourcc:
+    if cfg.fourcc and info.fourcc not in ("?", cfg.fourcc):
         log.warning("camera negotiated %s instead of %s (bandwidth/fps may drop)",
                     info.fourcc, cfg.fourcc)
     return cap, info
@@ -217,6 +222,8 @@ class CaptureThread(threading.Thread):
         self.read_rate = RateMeter()
         self.distinct_rate = RateMeter()
         self.read_ms = 0.0
+        self.lum = 0.0          # mean gray level of the last frames (0-255)
+        self.contrast = 0.0     # std dev: ~0 means a flat (black/white/frozen) image
         self._lock = threading.Lock()
 
     def stop(self) -> None:
@@ -227,6 +234,8 @@ class CaptureThread(threading.Thread):
             return {"capture_fps": self.read_rate.rate(),
                     "distinct_fps": self.distinct_rate.rate(),
                     "read_ms": self.read_ms,
+                    "lum": self.lum,
+                    "contrast": self.contrast,
                     "dropped": float(self._slot.dropped)}
 
     def run(self) -> None:
@@ -261,6 +270,9 @@ class CaptureThread(threading.Thread):
                         self.read_rate.mark(t1)
                         if prev_thumb is None or not np.array_equal(thumb, prev_thumb):
                             self.distinct_rate.mark(t1)
+                        if seq % 15 == 1:
+                            self.lum = float(thumb.mean())
+                            self.contrast = float(thumb.std())
                     prev_thumb = thumb.copy()
                     self._slot.put(FramePacket(seq, frame, t1))
             except Exception as exc:       # noqa: BLE001
