@@ -12,15 +12,10 @@ returns 3-channel BGR with the gray value replicated; over GREY/Y800 it may be a
 from __future__ import annotations
 
 import logging
-import os
 import threading
 import time
 from dataclasses import dataclass
 from typing import Callable, Generic, Protocol, TypeVar
-
-# MSMF with hardware transforms can take 10-20 s to deliver the first frame (or never
-# does). Must be set BEFORE cv2 is imported.
-os.environ.setdefault("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0")
 
 import cv2
 import numpy as np
