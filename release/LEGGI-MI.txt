@@ -1,0 +1,67 @@
+# HEAD TRACKING — gli eseguibili, su un PC nuovo (per esempio quello della scuola)
+
+Non c'è niente da installare: né Python, né ESP-IDF. Serve Windows 10 o 11 a 64 bit.
+
+| File | A cosa serve |
+|---|---|
+| `face_tracker.exe` | Il programma PC. Al primo avvio crea `config.yaml` accanto a sé |
+| `config.yaml` | Tutti i parametri: porta COM, camera, tarature. Si modifica con Blocco note |
+| `flash.exe` | Scrive il firmware sull'ESP32-S3: `flash.exe COM3` (i file `.bin` sono dentro) |
+| `BUILD-INFO.txt` | Cosa c'è dentro, con date e versioni |
+
+## Sul PC nuovo, passo per passo
+
+1. Copia `face_tracker.exe` e `flash.exe` sul PC, per esempio sul Desktop.
+2. Collega la camera USB e l'ESP32-S3 (alimentatore ancora spento).
+3. Fai doppio clic su `face_tracker.exe`: al primo avvio crea `config.yaml` accanto a sé e parte
+   in modalità solo video. Chiudilo con **Q**.
+4. Apri `config.yaml` con Blocco note e compila la porta COM dell'ESP32:
+   ```yaml
+   serial:
+     port: COM3        # la tua porta
+   ```
+   Se l'immagine della camera non è la tua, cambia anche `camera.index` (0, 1, 2…). Salva.
+5. Per trovare la porta COM: **Gestione dispositivi → Porte (COM e LPT)**. In alternativa, clicca
+   sulla barra dell'indirizzo di Esplora file, scrivi `cmd`, premi Invio e digita `flash.exe --list`.
+6. Se sull'ESP32 non c'è ancora il firmware nuovo, da quel terminale digita `flash.exe COM3`.
+   Deve finire con `flash completato!`.
+7. Accendi l'alimentatore (6,0 V, limite 3 A). Chiudi chi usa la camera (OBS, Zoom, Teams…) e
+   i monitor seriali, poi fai doppio clic su `face_tracker.exe`.
+8. Devi vedere la finestra video e, nel terminale:
+   `serial: connected to COM3 @ 115200` e `serial: ESP alive (DISARMED, armed=False, hw_ok=True)`.
+9. Siediti davanti alla camera e premi **SPAZIO** nella finestra video: la testa ti cerca e ti segue.
+
+Da un terminale puoi anche passare i parametri uno per uno, senza toccare il file:
+`face_tracker.exe --port COM3 --camera 1 --debug --help`.
+
+## Tasti nella finestra video
+
+**SPAZIO** arma/disarma · **ESC** halt (ferma e centra) · **C** centro · **TAB** prossima faccia
+(verso destra) · **clic** seleziona la faccia · **D** debug · **X/Y** calcio · **F** schermo intero ·
+**Q** esci (fa halt). Un tasto tenuto premuto conta una volta sola.
+
+## Con più facce inquadrate
+
+La testa segue la più grande. Per seguirne un'altra: **TAB** (passa alla faccia alla sua destra) oppure
+**clic** sulla faccia. La scelta resta anche se quella faccia sparisce per un attimo: la testa la
+aspetta e non torna indietro per conto suo. Se manca per più di circa 3,5 s, passa a un'altra faccia.
+Il numero sul riquadro resta lo stesso finché la faccia è in scena.
+
+## Se qualcosa non va
+
+| Sintomo | Cosa fare |
+|---|---|
+| Avviso di SmartScreen ("Windows ha protetto il PC") | Compare solo per i file scaricati da internet: **Maggiori informazioni → Esegui comunque**. Dalla chiavetta non compare. |
+| L'antivirus blocca l'.exe, oppure "l'amministratore di sistema ha bloccato l'esecuzione" | È un criterio del PC: servono l'insegnante o l'amministratore. |
+| Nel terminale manca la riga `serial: connected to COM…` | La porta COM non si apre e il tracker **non lo segnala**: continua a riprovare in silenzio. Cause: `serial.port` sbagliato, porta già usata da un altro programma (monitor seriale, un altro tracker aperto), driver mancante. Per vedere il motivo, in `config.yaml` metti `logging.level: DEBUG`. |
+| L'ESP32 non compare fra le "Porte (COM e LPT)" | Manca il driver del convertitore USB–seriale della scheda (CP210x o CH340). Windows 10/11 spesso lo installa da solo al primo collegamento; altrimenti serve un amministratore. Prova anche un altro cavo o un'altra porta USB. |
+| `OLD FIRMWARE`, oppure "the ESP32 answers with the OLD ASCII firmware" | Sull'ESP32 c'è il firmware vecchio: `flash.exe COM3`. |
+| `serial: no valid frame from the ESP32 in 2 s.` | La riga continua dicendo il motivo più probabile (zero byte ricevuti, scheda in modalità download, porta sbagliata). Premere RESET sulla scheda. |
+| `hw_ok=False`, oppure "ESP rejected ARM" | Il PCA9685 non risponde: controlla SDA→GPIO8, SCL→GPIO9, GND in comune. Dopo aver sistemato premi RESET sulla scheda. |
+| `camera: … — retry in 2.0 s`, oppure finestra nera | Camera occupata (chiudi OBS, Zoom, Teams) oppure indice sbagliato: cambia `camera.index`, prova un'altra porta USB. |
+| I servi non si muovono | Alimentatore acceso? Limite a 3 A? Pan su CH0, tilt su CH15? |
+| All'avvio compare un errore e la finestra aspetta Invio | Leggi le ultime righe: di solito è un errore in `config.yaml` (una chiave scritta male). |
+
+## Per ricostruire gli eseguibili (sul tuo PC)
+
+`.\build-release.ps1` nella cartella del progetto. Dopo `idf.py build` aggiungi `-UpdateFirmware`.

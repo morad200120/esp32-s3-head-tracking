@@ -1,0 +1,18 @@
+head tracking - eseguibili generati il 2026-12-13 14:38
+
+firmware (dentro flash.exe)
+  app: Dec  7 2026 10:11:16 - ESP-IDF v6.1
+  bootloader.bin          22560 byte  sha256 059f8ad0997d8fad55e5fef1403659cb15bff04a219328b3628ec6c1ba2155cb
+  esp32-s3.bin           207216 byte  sha256 0c63e6c3501a05f85197944850c7d0cd0b29000ce4963bc5b847b7a44ef31fe3
+  partition-table.bin      3072 byte  sha256 7f00b6c042a89b15b0cac534f82ed988caf29278ff5700b0c511eb1b5bb7c820
+
+lato PC (dentro face_tracker.exe)
+  Python 3.14.5
+  numpy==2.5.5
+  opencv-python==4.10.0.84
+  pyserial==3.5
+  PyYAML==6.0.4
+  esptool==5.7.0
+  pyinstaller==6.22.3
+
+Per rigenerare tutto: .\build-release.ps1 [-UpdateFirmware]
