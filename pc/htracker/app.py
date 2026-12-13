@@ -7,8 +7,11 @@ Threads:  capture -> [LatestSlot] -> inference -> [LatestSlot] -> UI (main)
 from __future__ import annotations
 
 import argparse
+import ctypes
 import logging
+import math
 import time
+from collections.abc import Callable
 
 import cv2
 
@@ -22,6 +25,60 @@ from .stats import StageStats
 
 log = logging.getLogger("htracker")
 WINDOW = "head tracking"
+
+
+def _vks(key: int) -> tuple[int, ...]:
+    """Virtual-key codes a code from waitKey() can come from. TAB, ESC and SPACE have the same
+    number; a letter arrives as the character, 'q' = 113, while the key is 'Q' = 81."""
+    if ord("a") <= key <= ord("z"):
+        return key ^ 0x20, key
+    return (key,)
+
+
+def _os_key_down(vk: int) -> bool | None:
+    """Windows: is that key down right now? None where there is no ctypes.windll."""
+    windll = getattr(ctypes, "windll", None)
+    if windll is None:
+        return None
+    return bool(windll.user32.GetAsyncKeyState(vk) & 0x8000)
+
+
+class UiKeys:
+    """Keys as seen by the UI loop: one press, one action. Windows repeats a held key (30 times
+    a second after half a second) and waitKey() reports every repeat as a new press, with "no
+    key" in between, so comparing consecutive codes is of no use: a TAB held a little too long
+    would cycle through every face and land back on the first one, and SPACE would arm and
+    disarm over and over. The OS tells a repeat from a second press: a key that is still down
+    from the previous loop is a repeat."""
+
+    MIN_REPRESS_S = 0.06     # nobody presses the same key twice this fast (Windows: every 33 ms)
+    MAX_REPEAT_S = 0.2       # Windows never repeats a key sooner than ~0.25 s after the press
+    WATCHED = (9, 27, 32, ord("c"), ord("d"), ord("f"), ord("q"), ord("x"), ord("y"))
+
+    def __init__(self, is_down: Callable[[int], bool | None] = _os_key_down) -> None:
+        self._is_down = is_down
+        self._down: set[int] = set()         # keys the OS reported down at the previous loop
+        self._seen: dict[int, float] = {}    # key -> when its last message came, acted on or not
+        self._acted: dict[int, float] = {}   # key -> when it last acted
+
+    def pressed(self, key: int | None, now: float | None = None) -> int | None:
+        """The key if it has just been pressed, None while it repeats or nothing is pressed."""
+        now = time.perf_counter() if now is None else now
+        key = None if key == 255 else key          # 255: what waitKey() returns with no key pressed
+        down = {k for k in self.WATCHED if any(self._is_down(vk) for vk in _vks(k))}
+        if key is None:
+            fresh = False
+        elif key in self._down:
+            fresh = now - self._acted.get(key, -math.inf) < self.MAX_REPEAT_S   # still down: a repeat
+        else:
+            fresh = now - self._seen.get(key, -math.inf) >= self.MIN_REPRESS_S  # was up: a new press
+        if key is not None:
+            self._seen[key] = now
+        self._down = down
+        if fresh:
+            self._acted[key] = now
+            return key
+        return None
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -194,6 +251,9 @@ def run(cfg: Config, sim: bool = False, duration: float | None = None,
         clicks: list[tuple[int, int]] = []
         cv2.setMouseCallback(WINDOW, lambda e, x, y, f, p: clicks.append((x, y))
                              if e == cv2.EVENT_LBUTTONDOWN else None)
+        # With a resizable window OpenCV itself scales the mouse position to the pixels of
+        # the image (window_w32.cpp, WM_LBUTTONDOWN): x / width is exact at any window size.
+        keys = UiKeys()
 
     t_end = time.perf_counter() + duration if duration else None
     t_report = time.perf_counter() + 5.0
@@ -219,7 +279,7 @@ def run(cfg: Config, sim: bool = False, duration: float | None = None,
                     t_report = time.perf_counter() + 5.0
                     log.info(stage_lines(stats, capture, link)[0])
                 continue
-            key = cv2.waitKey(1) & 0xFF
+            key = keys.pressed(cv2.waitKey(1) & 0xFF)
             while clicks:
                 x, y = clicks.pop(0)
                 worker.request_select(x / shape[1], y / shape[0])

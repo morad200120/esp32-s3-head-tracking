@@ -94,10 +94,17 @@ Nessun test; dipendenze non fissate; config in `.py`; eseguibili e binari in git
 Associazione a cascata (CONFIRMED/LOST → TENTATIVE → HIBERNATED) con Hungarian su un
 costo IoU + distanza centri + rapporto dimensioni, e **gate di Mahalanobis** sul Kalman
 a velocità costante: una track non può saltare dove il moto previsto non la porta.
-Gli ID non vengono mai riutilizzati.
+Gli ID non vengono mai riutilizzati. Il numero mostrato sul riquadro è un'etichetta separata:
+torna libera quando la track viene cancellata, così una faccia che rientra non diventa «una nuova».
 
 **Lock del bersaglio** (`target.py`): sull'ID, non sulla posizione. Cambia solo con
-TAB/clic o se il bersaglio resta invisibile per `release_s` (2 s). Bersaglio non visto →
+TAB/clic, o se il bersaglio resta invisibile per `release_s` (2 s, solo quando era stato scelto
+da solo: una faccia scelta con TAB/clic tiene il lock finché la sua track non viene cancellata).
+TAB va alla faccia subito a destra (anche se persa da pochi frame), poi riparte da sinistra; il
+clic sceglie la faccia col centro più vicino. Un tasto tenuto premuto agisce una volta sola:
+il loop chiede a Windows se il tasto è ancora fisicamente premuto (`GetAsyncKeyState`), perché
+`waitKey` segnala ogni ripetizione della tastiera come una pressione nuova.
+Bersaglio non visto →
 nessun errore inviato → l'ESP va in HOLD.
 
 Risultati in simulazione (`python benchmark.py tracking`, 5 seed × 20 s, due facce che si

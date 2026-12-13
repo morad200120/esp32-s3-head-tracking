@@ -35,7 +35,8 @@ tracking:
   max_size_ratio: 1.6
 
 target:
-  release_s: 2.0          # the lock survives this long without seeing its face
+  release_s: 2.0          # automatic lock only: unseen this long -> another face.
+                          # A face chosen with TAB/click keeps the lock until it is gone for good
   pick: largest           # largest | center
 
 filter:

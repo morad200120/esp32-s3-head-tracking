@@ -33,6 +33,7 @@ log = logging.getLogger(__name__)
 class TrackView:
     """Immutable copy of a track for the display thread."""
     id: int
+    label: int | None                     # the number shown to the user (None: not confirmed yet)
     state: TrackState
     box: tuple[float, float, float, float]
     nose: tuple[float, float]
@@ -96,15 +97,19 @@ class InferenceWorker(threading.Thread):
     def stop(self) -> None:
         self._stop.set()
 
+    def _face(self, tid: int | None) -> str:
+        """#<label>, as the overlay shows it (the bare id for a face that has none yet)."""
+        trk = next((k for k in self.tracker.tracks if k.id == tid), None)
+        return f"#{trk.label}" if trk is not None and trk.label is not None else str(tid)
+
     def _do_actions(self) -> None:
         while self._actions:
             act = self._actions.popleft()
             if act[0] == "cycle":
-                tid = self.selector.cycle(self.tracker.tracks)
-                log.info("TAB -> target %s", tid)
+                log.info("TAB -> face %s", self._face(self.selector.cycle(self.tracker.tracks)))
             elif act[0] == "select":
                 tid = self.selector.select_at(self.tracker.tracks, act[1], act[2])
-                log.info("click -> target %s", tid)
+                log.info("click -> face %s", self._face(tid))
             elif act[0] == "kick":
                 self._kick_axis = act[1]
                 self._kick_until = time.perf_counter() + self.cfg.kick.duration_s
@@ -161,7 +166,7 @@ class InferenceWorker(threading.Thread):
                 self._csv.write(f"{ts:.4f},1,{raw[0]:.4f},{raw[1]:.4f},{out[0]:.4f},"
                                 f"{out[1]:.4f},{self._kick_axis if kicking else ''}\n")
 
-        views = [TrackView(k.id, k.state, k.box(), k.nose(), k.score, k.velocity,
+        views = [TrackView(k.id, k.label, k.state, k.box(), k.nose(), k.score, k.velocity,
                            k.detection is not None, tuple(k.history)) for k in tracks]
         return Result(pkt.seq, pkt.t_capture, img, dets, views, tid, raw, out, kicking,
                       {"preprocess": (t1 - t_start) * 1000.0, "detect": (t2 - t1) * 1000.0,

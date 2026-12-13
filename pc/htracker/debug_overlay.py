@@ -60,9 +60,9 @@ def render(result: Result, width: int, debug: bool, status: dict, stage_lines: l
         col = GREEN if is_target else STATE_COL.get(t.state, GRAY)
         thick = 3 if is_target else 1
         cv2.rectangle(img, px(x, y), px(x + bw, y + bh), col, thick)
-        label = f"#{t.id}"
+        label = f"#{t.label if t.label is not None else '?'}"
         if debug:
-            label += f" {t.state.value[:4]} {t.score:.2f}"
+            label += f" {t.state.value[:4]} {t.score:.2f} id{t.id}"
             vx, vy = t.velocity
             c0 = px(x + bw / 2, y + bh / 2)
             cv2.arrowedLine(img, c0, px(x + bw / 2 + vx * 0.25, y + bh / 2 + vy * 0.25),
@@ -91,7 +91,8 @@ def render(result: Result, width: int, debug: bool, status: dict, stage_lines: l
     if result.error is not None:
         _txt(img, f"dx {result.error[0]:+.3f}  dy {result.error[1]:+.3f}", (10, 46), WHITE)
     elif result.target_id is not None:
-        _txt(img, f"target #{result.target_id} not visible (ESP holds)", (10, 46), ORANGE)
+        name = next((f"#{t.label}" for t in result.tracks if t.id == result.target_id), "")
+        _txt(img, f"target {name} not visible (ESP holds)", (10, 46), ORANGE)
     else:
         _txt(img, "no target", (10, 46), ORANGE)
     if result.kicking:

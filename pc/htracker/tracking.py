@@ -10,7 +10,8 @@ Track states:
     LOST       missed; coasts on the prediction (damped velocity) for `lost_s`
     HIBERNATED missed longer; frozen at the last measured box, re-acquirable only
                by a confident detection inside a gate that grows with time
-    DELETED    gone; its ID is never reused
+    DELETED    gone; its ID is never reused. The number shown to the user (label) is:
+               it goes back to the pool, so a face coming back is not "a new one"
 
 Association priority (cascade): CONFIRMED/LOST first, then TENTATIVE, then
 HIBERNATED, so a new or returning face can never steal a detection that an
@@ -20,6 +21,7 @@ active track explains. A confirmed track never changes ID: the only way to
 
 from __future__ import annotations
 
+import heapq
 import itertools
 from collections import deque
 from dataclasses import dataclass, field
@@ -161,6 +163,7 @@ class Track:
     score: float
     created: float
     last_seen: float
+    label: int | None = None             # number shown to the user; unlike the id it is reused
     hits: int = 1
     reacquired: int = 0
     detection: Detection | None = None     # matched detection of THIS frame
@@ -230,6 +233,8 @@ class FaceTracker:
         self.tracks: list[Track] = []
         self.metrics = TrackerMetrics()
         self._ids = itertools.count(1)
+        self._labels = itertools.count(1)      # numbers shown to the user ...
+        self._free_labels: list[int] = []      # ... and the ones given back by deleted tracks
         self._last_t: float | None = None
 
     # --- cost -----------------------------------------------------------------
@@ -327,6 +332,7 @@ class FaceTracker:
             elif trk.hits >= self.cfg.confirm_hits:
                 trk.state = TrackState.CONFIRMED
                 self.metrics.confirmed += 1
+                self._assign_label(trk)
         elif trk.state == TrackState.LOST:
             trk.state = TrackState.CONFIRMED
         trk.history.append((trk.cx, trk.cy))
@@ -344,8 +350,20 @@ class FaceTracker:
         if trk.state == TrackState.HIBERNATED and unseen > self.cfg.hibernate_s:
             trk.state = TrackState.DELETED
             self.metrics.deleted += 1
+            self._release_label(trk)
         if trk.state == TrackState.LOST:
             trk.history.append((trk.cx, trk.cy))
+
+    def _assign_label(self, trk: Track) -> None:
+        # Given when the face is confirmed (a ghost never takes a number), back when the
+        # track is deleted. The id must stay unique because the target lock refers to it;
+        # the label is what the user sees, so a face coming back is not "a new one".
+        trk.label = heapq.heappop(self._free_labels) if self._free_labels else next(self._labels)
+
+    def _release_label(self, trk: Track) -> None:
+        if trk.label is not None:
+            heapq.heappush(self._free_labels, trk.label)
+            trk.label = None
 
     def _spawn(self, det: Detection, t: float) -> None:
         trk = Track(
@@ -362,4 +380,5 @@ class FaceTracker:
         self.metrics.created += 1
         if trk.state == TrackState.CONFIRMED:
             self.metrics.confirmed += 1
+            self._assign_label(trk)
         self.tracks.append(trk)
