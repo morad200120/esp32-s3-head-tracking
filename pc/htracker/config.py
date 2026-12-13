@@ -7,6 +7,7 @@ Unknown keys are an error: a typo must not silently fall back to a default.
 from __future__ import annotations
 
 import dataclasses
+import shutil
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,6 +17,20 @@ import yaml
 
 PC_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
 DEFAULT_CONFIG = PC_DIR / "config.yaml"
+
+
+def user_config() -> Path:
+    """The config to load when no --config is given. As a frozen .exe it is the copy next to
+    the .exe, created on the first run, so the tunings stay editable without the sources."""
+    if not getattr(sys, "frozen", False):
+        return DEFAULT_CONFIG
+    p = Path(sys.executable).resolve().parent / "config.yaml"
+    if not p.exists():
+        try:
+            shutil.copyfile(DEFAULT_CONFIG, p)
+        except OSError:              # read-only folder: the bundled copy still works
+            return DEFAULT_CONFIG
+    return p
 
 
 @dataclass
@@ -69,7 +84,8 @@ class TrackingConfig:
 
 @dataclass
 class TargetConfig:
-    release_s: float = 2.0          # target unseen this long -> pick a new one
+    release_s: float = 2.0          # AUTOMATIC lock: unseen this long -> another face.
+                                    # A face chosen with TAB/click keeps the lock until its track is deleted
     pick: str = "largest"           # policy when acquiring: largest | center
 
 
@@ -180,7 +196,7 @@ def _apply(obj: Any, data: dict, path: str) -> None:
 
 def load_config(path: str | Path | None = None) -> Config:
     cfg = Config()
-    p = Path(path) if path else DEFAULT_CONFIG
+    p = Path(path) if path else user_config()
     if p.exists():
         data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
         if not isinstance(data, dict):

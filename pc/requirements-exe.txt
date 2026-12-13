@@ -1,0 +1,4 @@
+# Per ricostruire gli eseguibili in release\ (build-release.ps1). Servono anche i .bin in firmware\.
+-r requirements.txt
+pyinstaller==6.22.3
+esptool==5.7.0   # flash.py chiama esptool.main(argv): pin, l'API potrebbe sparire nelle versioni future

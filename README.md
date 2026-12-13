@@ -59,3 +59,7 @@ cd pc && python face_tracker.py --port COM7          # la demo (config in config
 cd pc && python face_tracker.py --sim --debug        # senza camera ne' ESP32
 cd pc && python -m pytest                            # test
 ```
+
+Eseguibili da portare su un altro PC (niente da installare): `.\build-release.ps1` compila
+`release\face_tracker.exe` (legge il `config.yaml` che ha accanto) e `release\flash.exe`
+(istruzioni in `release\LEGGI-MI.txt`). Dopo `idf.py build`: `.\build-release.ps1 -UpdateFirmware`.

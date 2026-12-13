@@ -156,12 +156,13 @@ volta, dopo il resize** (YuNet richiede 3 canali). Nessun BGR→GRAY→BGR.
 idf.py build
 idf.py -p COM7 flash          # NON usare "monitor": la linea ora porta frame binari
 ```
-⚠ `firmware/*.bin`, `flash.py` e `release/*.exe` contengono ancora il **vecchio**
-firmware/PC: sono incompatibili con il nuovo protocollo. Il PC lo segnala
-("OLD FIRMWARE"). Rigenerali dopo la prima build riuscita.
-Il nuovo firmware è stato verificato solo con compilazione host (header ESP-IDF finti
-per la sintassi; codec del protocollo compilato e testato): **la prima build vera va
-fatta con ESP-IDF 6.1**.
+Dopo la build, rigenera gli eseguibili: `.\build-release.ps1 -UpdateFirmware` copia i `.bin`
+di `build/` in `firmware/` e ricostruisce `release/*.exe` (`flash.exe` li contiene). Eseguibili
+non rigenerati portano dietro firmware o PC **vecchi**, incompatibili con il nuovo protocollo:
+il PC lo segnala ("OLD FIRMWARE").
+I `.bin` in `firmware/` escono dalla build reale con ESP-IDF 6.1 del 7 dicembre 2026. Prima di
+allora il firmware era stato verificato solo in host (header ESP-IDF finti per la sintassi;
+codec del protocollo compilato e testato).
 
 ## 7. Avvio
 

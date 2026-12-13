@@ -104,3 +104,7 @@ dist/
 build/
 *.spec
 !release/*.exe
+
+# Il config.yaml che face_tracker.exe crea accanto a se' al primo avvio:
+# porta COM e camera del PC su cui gira, non del progetto
+release/config.yaml
