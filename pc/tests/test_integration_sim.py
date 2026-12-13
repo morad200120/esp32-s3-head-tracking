@@ -16,6 +16,7 @@ def test_full_pipeline_simulated():
     cfg.camera.width, cfg.camera.height, cfg.camera.fps = 640, 400, 60.0
     cfg.serial.port = "SIM"
     cfg.serial.heartbeat_hz = 20
+    cfg.serial.boot_delay_s = 0.0      # simulated ESP: no boot to wait for
     faces = crossing_scene(4.0)
     esp = FakeEsp()
     stats = StageStats()

@@ -46,7 +46,7 @@ class CameraConfig:
     gain: float | None = None       # None = leave as is
     buffer_size: int = 1
     rotate_180: bool = True
-    open_timeout_s: float = 5.0
+    open_timeout_s: float = 15.0    # MSMF can take >10 s to deliver the first frame
     reconnect_s: float = 2.0
     show_settings: bool = False     # open the DSHOW driver dialog once at start
 
@@ -107,7 +107,8 @@ class SerialConfig:
     baud: int = 115200
     send_hz: float = 60.0
     heartbeat_hz: float = 10.0
-    write_timeout_s: float = 0.05
+    write_timeout_s: float = 0.25
+    boot_delay_s: float = 2.0       # after open (it resets the ESP32): no writes while it boots
     ack_timeout_s: float = 0.1
     ack_retries: int = 5
     link_timeout_s: float = 1.0     # no STATUS this long -> link down

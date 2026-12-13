@@ -22,7 +22,7 @@ def link():
     esp = FakeEsp()
     ports = [esp]
     cfg = SerialConfig(port="FAKE", send_hz=60, heartbeat_hz=20, ack_timeout_s=0.05,
-                       link_timeout_s=0.4, reconnect_s=0.05)
+                       link_timeout_s=0.4, reconnect_s=0.05, boot_delay_s=0.0)
     ctl = ServoController(cfg, opener=lambda _c: ports[-1])
     ctl.start()
     assert wait_until(lambda: ctl.stats.alive)
@@ -92,7 +92,7 @@ def test_unacked_command_is_retried_then_fails(link):
 
 def test_arm_rejected_when_hardware_not_ok():
     esp = FakeEsp(hw_ok=False)
-    ctl = ServoController(SerialConfig(port="FAKE"), opener=lambda _c: esp)
+    ctl = ServoController(SerialConfig(port="FAKE", boot_delay_s=0.0), opener=lambda _c: esp)
     ctl.start()
     try:
         assert wait_until(lambda: ctl.stats.alive)
@@ -172,7 +172,7 @@ class SilentPort:
 
 def test_arm_refused_when_esp_silent(caplog):
     port = SilentPort()
-    ctl = ServoController(SerialConfig(port="X"), opener=lambda _c: port)
+    ctl = ServoController(SerialConfig(port="X", boot_delay_s=0.0), opener=lambda _c: port)
     ctl.start()
     try:
         assert wait_until(lambda: ctl.stats.connected)
@@ -185,7 +185,7 @@ def test_arm_refused_when_esp_silent(caplog):
 
 def test_old_ascii_firmware_detected_from_diagnostic_lines():
     port = SilentPort(b"X DISARMED pan 90 tilt 90 eta 4294967 ms\r\n" * 2)
-    ctl = ServoController(SerialConfig(port="X"), opener=lambda _c: port)
+    ctl = ServoController(SerialConfig(port="X", boot_delay_s=0.0), opener=lambda _c: port)
     ctl.start()
     try:
         assert wait_until(lambda: ctl.stats.old_firmware)

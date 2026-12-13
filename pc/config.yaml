@@ -54,7 +54,8 @@ serial:
   baud: 115200
   send_hz: 60
   heartbeat_hz: 10
-  write_timeout_s: 0.05
+  write_timeout_s: 0.25
+  boot_delay_s: 2.0       # wait after open (the ESP32 resets) before the first write
   ack_timeout_s: 0.1
   ack_retries: 5
   link_timeout_s: 1.0

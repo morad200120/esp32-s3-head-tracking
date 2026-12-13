@@ -91,6 +91,7 @@ class ServoController:
         self._last_status = 0.0
         self._last_open_try = -1e9
         self._consecutive_tx_errors = 0
+        self._dead_connects = 0          # connections closed by write failures, 0 bytes received
         self._rx_bytes = 0
         self._silence_reported = False
         self._connected_at = 0.0
@@ -206,6 +207,15 @@ class ServoController:
             except Exception:   # noqa: BLE001
                 pass
         self._port = None
+        if self._consecutive_tx_errors >= 3 and self._rx_bytes == 0:
+            self._dead_connects += 1
+            if self._dead_connects == 3:
+                log.error("serial: %s opens but EVERY write times out and nothing is "
+                          "received (3 times in a row). Most likely the wrong COM port "
+                          "(the ESP32-S3 has two USB ports: use the one wired to UART0, "
+                          "not the native USB one), or the board is stuck in download "
+                          "mode / a boot loop. Check Device Manager and press RESET.",
+                          self.cfg.port)
         if self.stats.connected:
             log.warning("serial: link closed")
         self.stats.connected = False
@@ -250,6 +260,7 @@ class ServoController:
             return
         self.stats.connected = True
         self._rx_bytes = 0
+        self._consecutive_tx_errors = 0   # a stale count made ONE failed write close the new link
         self._silence_reported = False
         self._connected_at = now
         self.stats.reconnects += 1
@@ -296,6 +307,7 @@ class ServoController:
                 log.info("serial: ESP alive (%s, armed=%s, hw_ok=%s)",
                          st.state.name, st.armed, st.hw_ok)
             self.stats.alive = True
+            self._dead_connects = 0
             self._last_status = now
             if st.last_pc_ts_ms:
                 self.stats.rtt_ms = float((int(now * 1000) - st.last_pc_ts_ms) & 0xFFFFFFFF)
@@ -382,6 +394,11 @@ class ServoController:
                     log.error("serial: no STATUS for %.1f s — link considered lost, "
                               "PC drops ARM", self.cfg.link_timeout_s)
                 self.desired_armed = False
+            if now - self._connected_at < self.cfg.boot_delay_s:
+                # opening the port resets the ESP32: let it boot before writing
+                self._wake.wait(0.01)
+                self._wake.clear()
+                continue
             self._service_commands(now)
             if self._port is not None:
                 self._service_error(now)
